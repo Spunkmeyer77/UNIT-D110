@@ -9,12 +9,13 @@ static AudioProcessorValueTreeState::ParameterLayout layout()
     l.add(std::make_unique<AudioParameterChoice>(ParameterID{"revtype",1}, "Reverb type", StringArray{"Room","Hall","Plate","Delay"}, 1));
     l.add(std::make_unique<AudioParameterInt>(ParameterID{"revtime",1}, "Reverb time", 0, 7, 4));
     l.add(std::make_unique<AudioParameterInt>(ParameterID{"revlevel",1}, "Reverb level", 0, 7, 4));
+    l.add(std::make_unique<AudioParameterBool>(ParameterID{"revon",1}, "Reverb on", true));
     l.add(std::make_unique<AudioParameterFloat>(ParameterID{"volume",1}, "Volume", NormalisableRange<float>(-40.f, 12.f), 0.f));
     return l;
 }
 UnitProcessor::UnitProcessor() : AudioProcessor(BusesProperties().withOutput("Output", AudioChannelSet::stereo(), true)), params(*this, nullptr, "params", layout())
 {
-    pLow = params.getRawParameterValue("low"); pType = params.getRawParameterValue("revtype"); pTime = params.getRawParameterValue("revtime"); pLevel = params.getRawParameterValue("revlevel"); pVol = params.getRawParameterValue("volume");
+    pLow = params.getRawParameterValue("low"); pType = params.getRawParameterValue("revtype"); pTime = params.getRawParameterValue("revtime"); pLevel = params.getRawParameterValue("revlevel"); pVol = params.getRawParameterValue("volume"); pOn = params.getRawParameterValue("revon");
     for (auto f : { appFolder().getChildFile("roms"), appFolder().getSiblingFile("Di-111").getChildFile("roms") }) if (!(engine.romsReady() && engine.patchesReady())) scan(f, 2);
     { MemoryBlock m; const auto f = appFolder().getChildFile("opened.syx"); if (f.loadFileAsData(m)) { engine.setBank(Bank::read(static_cast<const uint8_t*>(m.getData()),m.getSize())); bankName = appFolder().getChildFile("opened.txt").loadFileAsString().trim(); } }
     openEngine(); refreshUser();
@@ -54,7 +55,7 @@ void UnitProcessor::prepareToPlay(double sr, int) { engine.prepare(sr); setLaten
 void UnitProcessor::processBlock(AudioBuffer<float>& a, MidiBuffer& midi)
 {
     ScopedNoDenormals nd; const int n = a.getNumSamples(); keys.processNextMidiBuffer(midi, 0, n, true);
-    engine.low = int(pLow->load()); engine.reverbType = int(pType->load()); engine.reverbTime = int(pTime->load()); engine.reverbLevel = int(pLevel->load());
+    engine.reverbOn = pOn->load() > .5f; engine.low = int(pLow->load()); engine.reverbType = int(pType->load()); engine.reverbTime = int(pTime->load()); engine.reverbLevel = int(pLevel->load());
     for (const auto m : midi) if (m.numBytes >= 2 && m.numBytes <= 3 && m.data[0] < 0xF0) engine.midi(m.samplePosition, m.data[0], m.data[1], m.numBytes > 2 ? m.data[2] : uint8_t(0));
     for (int c=2;c<a.getNumChannels();c++) a.clear(c,0,n);
     engine.render(a.getWritePointer(0), a.getWritePointer(1), n);
@@ -101,7 +102,7 @@ std::unique_ptr<XmlElement> UnitProcessor::toXml() const
 {
     auto x = std::make_unique<XmlElement>("UNITD110"); x->setAttribute("version", UNIT_VERSION); x->setAttribute("mode", engine.patchMode() ? "patch" : "sound"); x->setAttribute("sound", engine.sound()); x->setAttribute("patch", engine.patch());
     for (int q=0;q<(engine.patchMode() ? 8 : 1);q++) { auto t = engine.toneData(q); x->setAttribute(q ? "tone" + String(q) : String("tone"), Base64::toBase64(t.data(), t.size())); } if (engine.patchMode()) { const auto pd = engine.patchNow(); x->setAttribute("patchdata",Base64::toBase64(pd.data(),pd.size())); } x->setAttribute("part", engine.part()); x->setAttribute("user", userIx >= 0 ? userNames[userIx] : String());
-    for (auto* id : {"low","revtype","revtime","revlevel","volume"}) x->setAttribute(id, double(params.getRawParameterValue(id)->load())); return x;
+    for (auto* id : {"low","revtype","revtime","revlevel","revon","volume"}) x->setAttribute(id, double(params.getRawParameterValue(id)->load())); return x;
 }
 void UnitProcessor::fromXml(const XmlElement& x)
 {
@@ -112,7 +113,7 @@ void UnitProcessor::fromXml(const XmlElement& x)
     for (int q=0;q<(engine.patchMode() ? 8 : 1);q++) { MemoryOutputStream o; if (Base64::convertFromBase64(o, x.getStringAttribute(q ? "tone" + String(q) : String("tone"))) && o.getDataSize() == size_t(Engine::kTone)) engine.setToneData(q, static_cast<const uint8_t*>(o.getData())); }
     engine.setPart(x.getIntAttribute("part")); undo.clear();
     userIx = userNames.indexOf(x.getStringAttribute("user")); if (x.getStringAttribute("user").isEmpty()) userIx = -1;
-    for (auto* id : {"low","revtype","revtime","revlevel","volume"}) if (auto* p = params.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(float(x.getDoubleAttribute(id, p->convertFrom0to1(p->getDefaultValue())))));
+    for (auto* id : {"low","revtype","revtime","revlevel","revon","volume"}) if (auto* p = params.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(float(x.getDoubleAttribute(id, p->convertFrom0to1(p->getDefaultValue())))));
 }
 void UnitProcessor::getStateInformation(MemoryBlock& m) { if (!engine.isOpen() && pending) copyXmlToBinary(*pending, m); else { auto x = toXml(); const auto b = engine.getBank().write(); MemoryOutputStream z; if (!b.empty()) { GZIPCompressorOutputStream g(z); g.write(b.data(),b.size()); } x->setAttribute("bank",Base64::toBase64(z.getData(),z.getDataSize())); x->setAttribute("bankname",bankName); copyXmlToBinary(*x, m); } }
 void UnitProcessor::setStateInformation(const void* d, int n) {

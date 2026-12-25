@@ -75,12 +75,12 @@ public:
     enum RandomMode { RandomAll, RandomWaves, RandomEnvelopes, RandomSmall, RandomPartialA, RandomPartialB, RandomPartialC, RandomPartialD };
     void randomise(RandomMode, uint32_t seed);
 
-    std::atomic<int> low{0}, reverbType{2}, reverbTime{5}, reverbLevel{3};
+    std::atomic<bool> reverbOn{true}; std::atomic<int> low{0}, reverbType{2}, reverbTime{5}, reverbLevel{3};
     void midi(int offset, uint8_t st, uint8_t d1, uint8_t d2);   // audio thread, before render
     void render(float* l, float* r, int n);                      // audio thread
     int latency() const { return board.latencyHostSamples(); }
 private:
-    std::vector<uint8_t> tone, pcmA, pcmB, patches, ctlImage, pcmImage; Bank bank; std::atomic<uint32_t> bankRev{0}; uint32_t appliedBank = 0; std::array<std::atomic<uint8_t>,128> livePatch{};
+    std::vector<uint8_t> tone, pcmA, pcmB, patches, ctlImage, pcmImage; Bank bank; std::atomic<uint32_t> bankRev{0}; uint32_t appliedBank = 0; float wet = 1; std::array<std::atomic<uint8_t>,128> livePatch{};
     const uint8_t* patchData(int i) const { return bank.hasPatch[size_t(i)] ? bank.patch[size_t(i)].data() : &patches[size_t(i*128)]; }  std::string describe(const uint8_t*) const;  void memory(uint32_t addr, const uint8_t* d, int n);
     std::vector<float> pcmFloat;
     std::unique_ptr<MT32Emu::ArrayFile> fCtl, fPcm;

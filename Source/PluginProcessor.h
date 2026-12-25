@@ -31,6 +31,6 @@ private:
     void useBank(const Bank&); void keepBank(); std::vector<std::pair<int,std::array<uint8_t,Engine::kTone>>> undo;
     int scan(const juce::File&, int depth); int scanData(const juce::String& name, const juce::MemoryBlock&, int depth); void openEngine();
     std::unique_ptr<juce::XmlElement> toXml() const; void fromXml(const juce::XmlElement&); void setParam(const char*, int);
-    std::atomic<float> *pLow, *pType, *pTime, *pLevel, *pVol; std::unique_ptr<juce::XmlElement> pending; float gain = 1;
+    std::atomic<float> *pLow, *pType, *pTime, *pLevel, *pVol, *pOn; std::unique_ptr<juce::XmlElement> pending; float gain = 1;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UnitProcessor)
 };

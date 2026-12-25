@@ -278,7 +278,8 @@ void Engine::render(float* l, float* r, int n)
     while (done < n) {
         while (done < n && board.ready()) { board.pull(l[done], r[done]); done++; }
         if (done >= n) break;
-        const int want = std::clamp(int((n-done)*32000.0/host), 1, 512);
+        int want = std::clamp(int((n-done)*32000.0/host), 1, 512);
+        if (const float to = reverbOn ? 1.f : 0.f; wet != to) { want = std::min(want,16); wet = to > wet ? std::min(to,wet+.03f) : std::max(to,wet-.03f); synth->setReverbOutputGain(wet*10.f/32.f); }      // a short fade, no click
         synth->render(buf.data(), Bit32u(want)); for (int i=0;i<want;i++) board.push(buf[size_t(2*i)]/16384.f, buf[size_t(2*i+1)]/16384.f);
     }
 }
