@@ -71,7 +71,6 @@ Panel::Panel(UnitProcessor& proc) : p(proc), e(proc.engine)
     metal = ImageCache::getFromMemory(BinaryData::metal_jpg, BinaryData::metal_jpgSize); setLookAndFeel(&look); setSize(W,H);
     auto add = [&](TextButton& b, int arrow, std::function<void()> f) { b.getProperties().set("arrow",arrow); b.onClick = std::move(f); b.setWantsKeyboardFocus(false); addAndMakeVisible(b); };
     add(prev,-1,[this]{ p.step(-1); refresh(); }); add(next,1,[this]{ p.step(1); refresh(); }); prev.setTitle("Previous sound"); next.setTitle("Next sound");
-    logo.getProperties().set("clear",true); logo.setTitle("Open the Transistor Labs store"); logo.setMouseCursor(MouseCursor::PointingHandCursor); add(logo,0,[]{ URL("https://ticcoross.gumroad.com/").launchInDefaultBrowser(); }); logo.onStateChange = [this]{ repaint(0,0,270,110); };
     lcdB.getProperties().set("clear",true); lcdB.setTitle("Choose a sound from a list"); add(lcdB,0,[this]{ soundMenu(); });
     add(save,0,[this]{ if (naming) finishNaming(true); else fileMenu(); });
     add(aboutB,0,[this]{ showAbout(!about); }); add(wPrev,-1,[this]{ stepWave(-1); }); add(wNext,1,[this]{ stepWave(1); }); wList.getProperties().set("menu",true); add(wList,0,[this]{ edit.waveMenu(layer,&wList); });
@@ -103,7 +102,7 @@ void Panel::resized()
     for (int i=0;i<3;i++) tabs[i].setBounds(32+i*84,122,80,40); search.setBounds(32,172,248,38); list.setBounds(32,220,248,438); nameBox.setBounds(390,38,290,40);
     wPrev.setBounds(306,360,227,40); wList.setBounds(547,360,228,40); wNext.setBounds(789,360,227,40); low.setBounds(1060,160,170,170);
     const float gw = 926.f/3; auto place = [&](Slider& s, int group, int i, int n) { const float x = 306 + float(group)*(gw+14) + 14, w = (gw-28)/float(n); s.setBounds(Rectangle<float>(60,60).withCentre({x + w*(float(i)+.5f), 584.f}).toNearestInt()); };
-    for (int i=0;i<3;i++) place(knobs[i],0,i,3); for (int i=0;i<4;i++) place(knobs[3+i],1,i,4); place(revTime,2,0,2); place(revLevel,2,1,2); revType.setBounds(1136,522,110,30); revOn.setBounds(1066,522,62,30); logo.setBounds(14,22,262,70);
+    for (int i=0;i<3;i++) place(knobs[i],0,i,3); for (int i=0;i<4;i++) place(knobs[3+i],1,i,4); place(revTime,2,0,2); place(revLevel,2,1,2); revType.setBounds(1136,522,110,30); revOn.setBounds(1066,522,62,30);
 }
 void Panel::setTab(int t) { tab = t; for (int i=0;i<3;i++) tabs[i].setToggleState(i==t, dontSendNotification); search.clear(); rebuildRows(); const int r = rows.indexOf(selectedId()); if (r >= 0) list.scrollToEnsureRowIsOnscreen(jmin(rows.size()-1, r+4)); refresh(); }
 String Panel::rowName(int id) const { if (tab==0) return id < Engine::kAllSounds ? String(e.soundName(id)) : p.userNames[id-Engine::kAllSounds]; if (tab==1) return e.patchName(id); return e.waveName(id-2); }
@@ -205,7 +204,7 @@ void Panel::drawWave(Graphics& g)
 }
 void Panel::paint(Graphics& g)
 {
-    g.drawImage(metal, getLocalBounds().toFloat()); g.setColour(logo.isOver() ? Colour(0xff8fd2fa) : white); g.setFont(look.text(17.f,true)); g.drawText("Transistor Labs",20,28,260,20,Justification::centredLeft); g.setColour(blue); g.setFont(look.wideFont(36.f)); g.drawText("UNIT D110",19,50,272,42,Justification::centredLeft);
+    g.drawImage(metal, getLocalBounds().toFloat()); g.setColour(white); g.setFont(look.text(17.f,true)); g.drawText("Transistor Labs",20,28,260,20,Justification::centredLeft); g.setColour(blue); g.setFont(look.wideFont(36.f)); g.drawText("UNIT D110",19,50,272,42,Justification::centredLeft);
     { const bool pm = e.isOpen() && e.patchMode(); const int cols = pm ? 20 : 28; const Rectangle<float> r(368,20,pm ? 318.f : 586.f,76); Look::lcd(g,r,12,7); const float k = pm ? 2.38f : 3.18f; const Point<float> o { r.getCentreX()-float(cols*6)*k/2, r.getCentreY()-16*k/2 }; if (!naming) { g.setColour(Colour(0xff87a74c)); for (int i=0;i<cols;i++) for (int y : {0,9}) g.fillRect(o.x+float(i*6)*k,o.y+float(y)*k,4.88f*k,7.2f*k);
         String top = p.title(), sub; if (editing && !pm) top = (p.userIx >= 0 ? "U" + String(p.userIx+1) : String(e.sound()+1)) + ": " + String(e.toneName(0));
         if (messageTicks > 0) sub = message; else if (!e.isOpen()) sub = "Load your ROMs to play"; else if (pm) sub = "Part " + String(e.part()+1) + ": " + String(e.toneName(e.part())); else if (editing) sub = "Partial " + String::charToString(juce_wchar('A'+layer)) + ": " + String(e.waveName(e.layerWave(layer))); else if (p.userIx >= 0) sub = "Your preset"; else sub = "Sound " + String(e.sound()+1) + " of 128";
