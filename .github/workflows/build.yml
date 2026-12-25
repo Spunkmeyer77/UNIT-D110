@@ -31,6 +31,8 @@ jobs:
           cp -R "AU/UNIT D110.component" "$R/Library/Audio/Plug-Ins/Components/"; cp -R "VST3/UNIT D110.vst3" "$R/Library/Audio/Plug-Ins/VST3/"; cp -R "Standalone/UNIT D110.app" "$R/Applications/"
           pkgbuild --analyze --root "$R" c.plist && for i in 0 1 2; do plutil -replace $i.BundleIsRelocatable -bool NO c.plist || true; done
           pkgbuild --root "$R" --component-plist c.plist --identifier com.transistorlabs.unitd110 --version "${TAG#v}" "$GITHUB_WORKSPACE/UNIT-D110-$TAG-Mac.pkg"
+          mkdir plugins && cp -R "AU/UNIT D110.component" "VST3/UNIT D110.vst3" plugins/ && ditto -c -k plugins "$GITHUB_WORKSPACE/UNIT-D110-$TAG-Mac-plugins-only.zip"
+          cp "$GITHUB_WORKSPACE/docs/UNIT-D110-Update-History.pdf" "$GITHUB_WORKSPACE/"
       - uses: softprops/action-gh-release@v2
-        with: { tag_name: "${{ inputs.tag }}", files: "*.pkg" }
+        with: { tag_name: "${{ inputs.tag }}", files: "UNIT-D110-*" }
 permissions: { contents: write }
