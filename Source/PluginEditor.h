@@ -29,7 +29,7 @@ public:
 private:
     Look look; UnitProcessor& p; Engine& e; juce::Image metal;
     EditPage edit{p, look}; juce::TextButton editB{"EDIT"}, partB[8]; bool editing = false, renaming = false; std::vector<juce::Component*> mainOnly;
-    juce::TextButton prev, next, save{"SAVE"}, aboutB{"ABOUT"}, wPrev{"PREVIOUS WAVE"}, wNext{"NEXT WAVE"}, tabs[3]; juce::TextEditor search, nameBox; juce::ListBox list;
+    juce::TextButton prev, next, save{"SAVE"}, aboutB{"ABOUT"}, wPrev{"PREVIOUS WAVE"}, wNext{"NEXT WAVE"}, wList{"WAVE LIST"}, tabs[3]; juce::TextEditor search, nameBox; juce::ListBox list;
     juce::Slider low, knobs[7], revTime, revLevel; juce::ComboBox revType;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> aLow, aTime, aLevel; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> aType;
     int tab = 0, layer = 0, lastKey = 48, mouseKey = -1; juce::Array<int> rows; bool about = false, naming = false, listening = false; juce::String lastSig, message; int messageTicks = 0; std::unique_ptr<juce::FileChooser> chooser;

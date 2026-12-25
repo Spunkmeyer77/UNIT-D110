@@ -27,9 +27,9 @@ void Look::drawButtonText(Graphics& g, TextButton& b, bool, bool)
     const int kind = b.getProperties()["arrow"]; auto r = b.getLocalBounds().toFloat(); const bool on = b.getToggleState(), tabby = b.getProperties()["tab"]; const Colour fg = on ? Colour(0xff8fd2fa) : Colour(0xfff2f4f5).withAlpha(b.isEnabled() ? 1.f : .4f);
     auto f = text(b.getWidth() < 64 ? 13.f : b.getWidth() < 78 ? 14.f : 15.f); g.setFont(f); const float tw = b.getButtonText().isEmpty() ? 0.f : GlyphArrangement::getStringWidth(f, b.getButtonText()); g.setColour(fg);
     if (tabby) { g.drawText(b.getButtonText(), r.withTrimmedBottom(8), Justification::centred); g.setColour(on ? Colour(0xff4db4f0) : Colour(0xff3a3d40)); g.fillRect(Rectangle<float>(34,3).withCentre({r.getCentreX(), r.getBottom()-9})); return; }
-    const float aw = kind ? 8.f : 0.f, gap = kind && tw > 0 ? 12.f : 0.f; float x = r.getCentreX() - (tw+aw+gap)/2;
+    const float aw = kind ? 8.f : 0.f, gap = kind && tw > 0 ? 12.f : 0.f; float x = r.getCentreX() - (tw+aw+gap)/2 - (b.getProperties()["menu"] ? 10.f : 0.f);
     auto arrow = [&](float ax, bool left) { Path q; const float cy = r.getCentreY(); q.startNewSubPath(ax + (left ? aw : 0), cy-6); q.lineTo(ax + (left ? 0 : aw), cy); q.lineTo(ax + (left ? aw : 0), cy+6); g.strokePath(q, PathStrokeType(2.2f)); };
-    if (kind < 0) { arrow(x, true); x += aw+gap; } if (tw > 0) g.drawText(b.getButtonText(), Rectangle<float>(x, r.getY(), tw+2, r.getHeight()), Justification::centredLeft); if (kind > 0) arrow(x+tw+gap, false);
+    if (kind < 0) { arrow(x, true); x += aw+gap; } if (tw > 0) g.drawText(b.getButtonText(), Rectangle<float>(x, r.getY(), tw+2, r.getHeight()), Justification::centredLeft); if (kind > 0) arrow(x+tw+gap, false); if (b.getProperties()["menu"]) { Path q; const float ax = x+tw+16, cy = r.getCentreY(); q.startNewSubPath(ax-4.5f,cy-2.5f); q.lineTo(ax,cy+2.5f); q.lineTo(ax+4.5f,cy-2.5f); g.strokePath(q,PathStrokeType(2.f)); }
 }
 void Look::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider& s)
 {
@@ -71,7 +71,7 @@ Panel::Panel(UnitProcessor& proc) : p(proc), e(proc.engine)
     auto add = [&](TextButton& b, int arrow, std::function<void()> f) { b.getProperties().set("arrow",arrow); b.onClick = std::move(f); b.setWantsKeyboardFocus(false); addAndMakeVisible(b); };
     add(prev,-1,[this]{ p.step(-1); refresh(); }); add(next,1,[this]{ p.step(1); refresh(); }); prev.setTitle("Previous sound"); next.setTitle("Next sound");
     add(save,0,[this]{ if (naming) finishNaming(true); else openName(false); });
-    add(aboutB,0,[this]{ showAbout(!about); }); add(wPrev,-1,[this]{ stepWave(-1); }); add(wNext,1,[this]{ stepWave(1); });
+    add(aboutB,0,[this]{ showAbout(!about); }); add(wPrev,-1,[this]{ stepWave(-1); }); add(wNext,1,[this]{ stepWave(1); }); wList.getProperties().set("menu",true); add(wList,0,[this]{ edit.waveMenu(layer,&wList); });
     add(editB,0,[this]{ if (e.isOpen()) setEditing(!editing); }); for (int i=0;i<8;i++) { partB[i].setButtonText(String(i+1)); partB[i].setTitle("Part " + String(i+1)); add(partB[i],0,[this,i]{ e.setPart(i); refresh(); }); }
     addChildComponent(edit); edit.onPartial = [this](int l){ setLayer(l); }; edit.say = [this](const String& t){ say(t); }; edit.changed = [this]{ repaint(); };
     const char* tn[3] = {"Sounds","Patches","Waves"}; for (int i=0;i<3;i++) { tabs[i].setButtonText(tn[i]); tabs[i].getProperties().set("tab",true); add(tabs[i],0,[this,i]{ setTab(i); }); }
@@ -85,7 +85,7 @@ Panel::Panel(UnitProcessor& proc) : p(proc), e(proc.engine)
     knob(revTime,"Reverb time",7); knob(revLevel,"Reverb level",7); revType.addItemList({"Room","Hall","Plate","Delay"},1); addAndMakeVisible(revType);
     using SA = AudioProcessorValueTreeState::SliderAttachment; aLow = std::make_unique<SA>(p.params,"low",low); aTime = std::make_unique<SA>(p.params,"revtime",revTime); aLevel = std::make_unique<SA>(p.params,"revlevel",revLevel); aType = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment>(p.params,"revtype",revType);
     for (auto* s : {&low,&revTime,&revLevel}) { auto old = s->onValueChange; s->onValueChange = [this,old]{ if (old) old(); repaint(); }; }
-    mainOnly = {&wPrev,&wNext,&search,&list,&low,&revTime,&revLevel,&revType,&tabs[0],&tabs[1],&tabs[2]}; for (auto& k : knobs) mainOnly.push_back(&k); if (e.patchMode()) tab = 1; setTab(tab); startTimerHz(30);
+    mainOnly = {&wList,&wPrev,&wNext,&search,&list,&low,&revTime,&revLevel,&revType,&tabs[0],&tabs[1],&tabs[2]}; for (auto& k : knobs) mainOnly.push_back(&k); if (e.patchMode()) tab = 1; setTab(tab); startTimerHz(30);
 }
 void Panel::openName(bool tone)
 {
@@ -97,7 +97,7 @@ void Panel::resized()
 {
     prev.setBounds(306,20,52,76); next.setBounds(964,20,52,76); editB.setBounds(1030,20,71,40); save.setBounds(1109,20,72,40); aboutB.setBounds(1189,20,71,40); edit.setBounds(0,110,W,690); for (int i=0;i<8;i++) partB[i].setBounds(700+(i%4)*64,20+(i/4)*39,60,37);
     for (int i=0;i<3;i++) tabs[i].setBounds(32+i*84,122,80,40); search.setBounds(32,172,248,38); list.setBounds(32,220,248,438); nameBox.setBounds(390,38,290,40);
-    wPrev.setBounds(306,360,348,40); wNext.setBounds(668,360,348,40); low.setBounds(1060,160,170,170);
+    wPrev.setBounds(306,360,227,40); wList.setBounds(547,360,228,40); wNext.setBounds(789,360,227,40); low.setBounds(1060,160,170,170);
     const float gw = 926.f/3; auto place = [&](Slider& s, int group, int i, int n) { const float x = 306 + float(group)*(gw+14) + 14, w = (gw-28)/float(n); s.setBounds(Rectangle<float>(60,60).withCentre({x + w*(float(i)+.5f), 584.f}).toNearestInt()); };
     for (int i=0;i<3;i++) place(knobs[i],0,i,3); for (int i=0;i<4;i++) place(knobs[3+i],1,i,4); place(revTime,2,0,2); place(revLevel,2,1,2); revType.setBounds(1136,522,110,30);
 }

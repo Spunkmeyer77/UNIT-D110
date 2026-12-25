@@ -15,6 +15,7 @@ EditPage::EditPage(UnitProcessor& pr, Look& lk) : p(pr), e(pr.engine), look(lk)
     auto btn = [&](TextButton& b, int arrow, std::function<void()> f) { b.getProperties().set("arrow",arrow); b.onClick = std::move(f); b.setWantsKeyboardFocus(false); addAndMakeVisible(b); };
     for (int l=0;l<4;l++) { parts[l].getProperties().set("blank",true); power[l].getProperties().set("clear",true); btn(parts[l],0,[this,l]{ if (onPartial) onPartial(l); }); btn(power[l],0,[this,l]{ p.remember(); e.setLayerOn(l,!e.layerOn(l)); edited(); }); parts[l].setTitle("Partial " + String::charToString(juce_wchar('A'+l))); power[l].setTitle(parts[l].getTitle() + " on or off"); }
     btn(wPrev,-1,[this]{ stepWave(-1); }); btn(wNext,1,[this]{ stepWave(1); }); wPrev.setTitle("Previous wave"); wNext.setTitle("Next wave");
+    waveB.getProperties().set("clear",true); btn(waveB,0,[this]{ waveMenu(layer,&waveB); }); waveB.setTitle("Choose the wave from a list"); for (int l=0;l<4;l++) { nameB[l].getProperties().set("clear",true); btn(nameB[l],0,[this,l]{ waveMenu(l,&nameB[l]); }); nameB[l].setTitle("Choose the wave of partial " + String::charToString(juce_wchar('A'+l))); }
     btn(copy,0,[this]{ for (int o=0;o<58;o++) clip[size_t(o)] = e.raw(layer,o); clipFrom = layer; if (say) say("Partial " + String::charToString(juce_wchar('A'+layer)) + " copied"); edited(); });
     btn(paste,0,[this]{ if (clipFrom < 0) return; p.remember(); for (int o=0;o<58;o++) e.setRaw(layer,o,clip[size_t(o)]); edited(); });
     sustain.getProperties().set("two",true); btn(sustain,0,[this]{ e.setSustains(!e.sustains()); edited(); });
@@ -36,7 +37,7 @@ EditPage::~EditPage() = default;
 void EditPage::resized()
 {
     for (int l=0;l<4;l++) { parts[l].setBounds(20+l*142,0,134,84); power[l].setBounds(20+l*142+66,2,64,38); }
-    wPrev.setBounds(20,94,32,56); wNext.setBounds(194,94,32,56); copy.setBounds(232,94,58,56); paste.setBounds(296,94,58,56); sustain.setBounds(360,94,66,56); random.setBounds(432,94,70,56); randomMode.setBounds(502,94,20,56); undo.setBounds(528,94,52,56);
+    waveB.setBounds(56,94,134,56); for (int l=0;l<4;l++) nameB[l].setBounds(20+l*142,44,134,40); wPrev.setBounds(20,94,32,56); wNext.setBounds(194,94,32,56); copy.setBounds(232,94,58,56); paste.setBounds(296,94,58,56); sustain.setBounds(360,94,66,56); random.setBounds(432,94,70,56); randomMode.setBounds(502,94,20,56); undo.setBounds(528,94,52,56);
     for (int i=0;i<2;i++) { auto b = structBox(i).toNearestInt(); sPrev[i].setBounds(b.getRight()-120,10,36,28); sNext[i].setBounds(b.getRight()-48,10,36,28); }
     for (auto* v : envs) { auto c = column(v->col); v->setBounds(Rectangle<float>(c.getX()+14,c.getY()+44,376,190).toNearestInt()); }
     for (auto* n : nums) { auto c = column(n->col); const float w = (376.f-32)/9; n->setBounds(Rectangle<float>(c.getX()+14+float(n->slot)*(w+4),c.getY()+258,w,30).toNearestInt()); }
@@ -55,6 +56,25 @@ void EditPage::refresh(int l)
 }
 void EditPage::runRandom() { if (!e.isOpen()) return; p.remember(); rng.setSeedRandomly(); e.randomise(Engine::RandomMode(mode),uint32_t(rng.nextInt())); if (mode >= 4 && onPartial) onPartial(mode-4); if (say) say("Random: " + String(randomNames[mode])); edited(); }
 void EditPage::stepWave(int d) { if (!e.isOpen()) return; p.remember(); if (!e.layerSampled(layer)) e.setRaw(layer,4,e.raw(layer,4)&1 ? 0 : 1); else { const int w = (e.layerWave(layer)+d+256)%256; e.setRaw(layer,5,w&127); e.setRaw(layer,4,w>127 ? 2 : 0); } edited(); }
+PopupMenu EditPage::waveList(int l) const
+{
+    PopupMenu m; m.setLookAndFeel(&look); const int now = e.layerWave(l); int n = 0; auto add = [&](int id, const String& t, bool on) { if (n && n%33==0) m.addColumnBreak(); m.addItem(id,t,true,on); n++; };
+    add(1,"Square",now==Engine::SQUARE); add(2,"Sawtooth",now==Engine::SAW); for (int w=0;w<Engine::kWaves;w++) add(w+3,String(w+1) + "  " + String(e.waveName(w)),w==now); return m;
+}
+void EditPage::waveMenu(int l, Component* target)
+{
+    if (!e.isOpen()) return; if (onPartial) onPartial(l); Component::SafePointer<EditPage> s(this);
+    waveList(l).showMenuAsync(PopupMenu::Options().withTargetComponent(target).withStandardItemHeight(22),[s,l](int r) { if (r>0 && s) s->chooseWave(l, r==1 ? int(Engine::SQUARE) : r==2 ? int(Engine::SAW) : r-3); });
+}
+void EditPage::chooseWave(int l, int w)
+{
+    if (!e.isOpen()) return; const int a = e.structure(0), b = e.structure(1); p.remember(); e.setLayerWave(l,w); if (say) { if (a != e.structure(0)) say("A+B now structure " + String(e.structure(0)+1)); else if (b != e.structure(1)) say("C+D now structure " + String(e.structure(1)+1)); } edited();
+}
+void EditPage::paintOverChildren(Graphics& g)
+{
+    if (!e.isOpen()) return; auto arrow = [&](float x, float y, Colour c) { Path q; q.startNewSubPath(x-4.5f,y-2.5f); q.lineTo(x,y+2.5f); q.lineTo(x+4.5f,y-2.5f); g.setColour(c); g.strokePath(q,PathStrokeType(2.f)); };
+    arrow(179,122,kInk); for (int l=0;l<4;l++) arrow(20.f+142.f*float(l)+117,61,kWhite);
+}
 void EditPage::stepStructure(int i, int d) { if (!e.isOpen()) return; p.remember(); e.setStructure(i,e.structure(i)+d); if (say) say("Structure " + String(i ? "C+D" : "A+B") + ": " + String(e.structure(i)+1)); edited(); }
 void EditPage::drawStructure(Graphics& g, int i) const
 {
