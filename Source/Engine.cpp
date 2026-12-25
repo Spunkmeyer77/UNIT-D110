@@ -110,12 +110,12 @@ void Engine::prepare(double r) { host = r; board.prepare(r); buf.resize(2*4096);
 
 // ---------------------------------------------------------------- names and data
 static std::string trim(std::string s) { while (!s.empty() && (s.back()==' ' || s.back()==0)) s.pop_back(); return s; }
-std::string Engine::soundName(int i) const { if (tone.empty()) return {}; size_t a = size_t(tone[size_t(2*i)] | tone[size_t(2*i+1)]<<8); return trim(std::string(tone.begin()+long(a), tone.begin()+long(a)+10)); }
+std::string Engine::soundName(int i) const { if (i>=kSounds) return hasSound(i) ? trim(std::string(bank.tone[size_t(i-kSounds)].begin(),bank.tone[size_t(i-kSounds)].begin()+10)) : std::string(); if (tone.empty()) return {}; size_t a = size_t(tone[size_t(2*i)] | tone[size_t(2*i+1)]<<8); return trim(std::string(tone.begin()+long(a), tone.begin()+long(a)+10)); }
 std::string Engine::waveName(int w) const { if (w==SAW) return "Sawtooth"; if (w==SQUARE) return "Square"; if (tone.empty() || w<0 || w>=kWaves) return {}; auto b = tone.begin()+0x100+8*w; return trim(std::string(b,b+8)); }
 void Engine::waveRange(int w, int& st, int& len, bool& loop) const { const uint8_t* p = &tone[size_t(0x900+4*w)]; st = p[0]*0x800; len = 0x800 << ((p[1]>>4)&7); loop = (p[1]&0x80) != 0; }
-std::string Engine::patchName(int i) const
+std::string Engine::patchName(int i) const { return hasPatch(i) ? describe(patchData(i)) : std::string(); }
+std::string Engine::describe(const uint8_t* p) const
 {
-    if (patches.empty()) return {}; const uint8_t* p = &patches[size_t(i*128)];
     std::string s = trim(std::string(p,p+10)); if (s.rfind("Patch  ",0) != 0) return s;     // factory names are only numbers: describe the parts instead
     auto nm = [&](int q) { const uint8_t* z = p+31+12*q; auto t = romTone(z[0],z[1]); return trim(std::string(t.begin(),t.begin()+10)); };
     bool same = true; for (int q=1;q<8;q++) same &= nm(q)==nm(0); if (same) return nm(0) + (p[31+11] < 127 ? " wide" : " x8");
@@ -125,6 +125,8 @@ std::string Engine::patchName(int i) const
 std::array<uint8_t,Engine::kTone> Engine::romTone(int g, int n) const
 {
     std::array<uint8_t,kTone> t{}; size_t a;
+    if (g==2 && bank.hasTone[size_t(n&63)]) return bank.tone[size_t(n&63)];
+    if (g==2) { t = romTone(0,0); const std::string s = std::string("i") + (n<9 ? "0" : "") + std::to_string(n+1) + " empty "; std::copy_n(s.begin(),10,t.begin()); for (int l=0;l<4;l++) t[size_t(partialBase(l)+41)] = 0; return t; }      // the patch wants a tone we were not given: silent, not a wrong sound
     if (g==0 || g==1) a = size_t(tone[size_t(2*(g*64+n))] | tone[size_t(2*(g*64+n)+1)]<<8);
     else if (g==3 && n<63) a = size_t((tone[size_t(0xd00+2*n)] | tone[size_t(0xd01+2*n)]<<8) & 0x7fff);
     else a = size_t(tone[0] | tone[1]<<8);
@@ -136,12 +138,18 @@ void Engine::loadLive(int part, const std::array<uint8_t,kTone>& t) { for (size_
 std::array<uint8_t,Engine::kTone> Engine::toneData(int part) const { std::array<uint8_t,kTone> t; for (size_t i=0;i<kTone;i++) t[i]=live[size_t(part)][i].load(); return t; }
 void Engine::setToneData(int part, const uint8_t* d) { for (int i=0;i<kTone;i++) live[size_t(part)][size_t(i)].store(uint8_t(std::min<int>(d[i] & 127, maxOf(i)))); }
 
-void Engine::selectSound(int i) { if (!opened) return; i = std::clamp(i,0,kSounds-1); soundIx = i; mode = 0; editPart = 0; loadLive(0,romTone(i/64,i%64)); selection++; }
+void Engine::selectSound(int i) { if (!opened) return; i = std::clamp(i,0,kAllSounds-1); if (!hasSound(i)) return; soundIx = i; mode = 0; editPart = 0; loadLive(0,romTone(i/64,i%64)); selection++; }
 void Engine::selectPatch(int i)
 {
-    if (!opened || !patchesReady()) return; i = std::clamp(i,0,kPatches-1); const uint8_t* p = &patches[size_t(i*128)];
+    i = std::clamp(i,0,kPatches-1); if (hasPatch(i)) selectPatchData(i,patchData(i));
+}
+std::array<uint8_t,128> Engine::patchNow() const { std::array<uint8_t,128> p; for (size_t i=0;i<128;i++) p[i] = livePatch[i].load(); return p; }
+void Engine::setBank(const Bank& b) { bank = b; bankRev++; }
+void Engine::selectPatchData(int i, const uint8_t* p)
+{
+    if (!opened) return; for (size_t k=0;k<128;k++) livePatch[k] = p[k]&127;
     patchIx = i; mode = 1; editPart = 0; for (int q=0;q<8;q++) loadLive(q,romTone(p[31+12*q],p[32+12*q]));
-    static const int map[8] = {0,0,1,1,2,3,3,3}; reverbType = map[p[10]&7]; reverbTime = p[11]&7; reverbLevel = p[12]&7; selection++;
+    static const int map[8] = {0,0,1,1,2,3,3,3}; reverbType = map[p[10]&7]; reverbTime = p[11]&7; reverbLevel = p[10]>7 ? 0 : p[12]&7; selection++;
 }
 
 // ---------------------------------------------------------------- layers
@@ -222,15 +230,22 @@ void Engine::sysex(uint32_t a, const uint8_t* d, int n)
     for (int i=0;i<n;i++) { m[8+i] = d[i]&127; s += m[8+i]; }
     m[8+n] = uint8_t((128-(s&127))&127); m[9+n] = 0xF7; synth->playSysex(m, Bit32u(10+n), synth->getInternalRenderedSampleCount());
 }
+void Engine::memory(uint32_t a, const uint8_t* d, int n)
+{
+    uint8_t m[300] = {0xF0,0x41,0x10,0x16,0x12,uint8_t(a>>14&127),uint8_t(a>>7&127),uint8_t(a&127)}; int s = m[5]+m[6]+m[7]; for (int i=0;i<n;i++) { m[8+i] = d[i]&127; s += m[8+i]; } m[8+n] = uint8_t((128-(s&127))&127); m[9+n] = 0xF7; synth->playSysexNow(m, Bit32u(10+n));
+}
 void Engine::applyState()
 {
     constexpr uint32_t PART = 3u<<14, TONE = 4u<<14, SYS = 16u<<14; const uint32_t sel = selection.load();
+    if (const uint32_t br = bankRev.load(); br != appliedBank) {                          // the opened file's tones and rhythm setup, as in the D-110's own memory
+        appliedBank = br; for (size_t k=0;k<64;k++) { const auto t = romTone(2,int(k)); memory((8u<<14)+uint32_t(k*256),t.data(),kTone); }
+        std::array<uint8_t,Bank::kRhythm> r; for (size_t i=0;i<r.size();i++) { r[i] = bank.hasRhythm ? bank.rhythm[i] : tone[0xD80+i]; if (i%4==3) r[i] = 1; } memory((3u<<14)|(1u<<7)|16u,r.data(),256); memory(((3u<<14)|(1u<<7)|16u)+256,r.data()+256,int(r.size())-256); }
     if (sel != appliedSelection) {
         appliedSelection = sel;
         for (int q=0;q<8;q++) send(q,0xB0,123,0,synth->getInternalRenderedSampleCount());
         for (auto& c : noteParts) c.fill(0);
         uint8_t res[9] = {32,0,0,0,0,0,0,0,0};
-        if (mode.load()==1) { const uint8_t* p = &patches[size_t(patchIx.load()*128)]; std::copy_n(p+13,9,res);
+        if (mode.load()==1) { const auto pn = patchNow(); const uint8_t* p = pn.data(); std::copy_n(p+13,9,res);
             for (int q=0;q<8;q++) { const uint8_t* z = p+31+12*q; const uint8_t w[10] = {z[0],z[1],z[2],z[3],z[4],z[5],1,0,z[8],z[9]}; sysex(PART+uint32_t(q*16),w,10); sent[size_t(q)] = romTone(z[0],z[1]); } }
         else { const int i = soundIx.load(); const uint8_t w[10] = {uint8_t(i/64),uint8_t(i%64),24,50,12,0,1,0,100,7}; sysex(PART,w,10); sent[0] = romTone(i/64,i%64); }
         const uint8_t zero[9] = {}; sysex(SYS+4,zero,9); sysex(SYS+4,res,9);
@@ -250,7 +265,7 @@ void Engine::midi(int off, uint8_t st, uint8_t d1, uint8_t d2)
     if (k==0xF0 || k==0xC0 || k==0xD0 || k==0xA0) return;
     if (ch==9) { send(8,st,d1,d2,ts); return; }                                       // channel 10 is always the rhythm part
     if (mode.load()==0) { send(0,st,d1,d2,ts); return; }                              // single sound: any channel plays it
-    const uint8_t* p = &patches[size_t(patchIx.load()*128)];
+    const auto pn = patchNow(); const uint8_t* p = pn.data();
     int c = ch; bool any=false; for (int q=0;q<8;q++) any |= p[22+q]==c; if (!any) c = p[22] < 16 ? p[22] : 0;   // nothing on this channel: use part 1's
     if (k==0x90 && d2) { uint8_t m=0; for (int q=0;q<8;q++) if (p[22+q]==c && d1>=p[31+12*q+10] && d1<=p[31+12*q+11]) { m |= uint8_t(1<<q); send(q,st,d1,d2,ts); } noteParts[size_t(ch)][d1] |= m; return; }
     if (k==0x80 || k==0x90) { const uint8_t m = noteParts[size_t(ch)][d1]; noteParts[size_t(ch)][d1]=0; for (int q=0;q<8;q++) if (m>>q&1) send(q,0x80,d1,64,ts); return; }

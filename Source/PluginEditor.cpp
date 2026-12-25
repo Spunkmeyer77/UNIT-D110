@@ -71,7 +71,7 @@ Panel::Panel(UnitProcessor& proc) : p(proc), e(proc.engine)
     auto add = [&](TextButton& b, int arrow, std::function<void()> f) { b.getProperties().set("arrow",arrow); b.onClick = std::move(f); b.setWantsKeyboardFocus(false); addAndMakeVisible(b); };
     add(prev,-1,[this]{ p.step(-1); refresh(); }); add(next,1,[this]{ p.step(1); refresh(); }); prev.setTitle("Previous sound"); next.setTitle("Next sound");
     lcdB.getProperties().set("clear",true); lcdB.setTitle("Choose a sound from a list"); add(lcdB,0,[this]{ soundMenu(); });
-    add(save,0,[this]{ if (naming) finishNaming(true); else openName(false); });
+    add(save,0,[this]{ if (naming) finishNaming(true); else fileMenu(); });
     add(aboutB,0,[this]{ showAbout(!about); }); add(wPrev,-1,[this]{ stepWave(-1); }); add(wNext,1,[this]{ stepWave(1); }); wList.getProperties().set("menu",true); add(wList,0,[this]{ edit.waveMenu(layer,&wList); });
     add(editB,0,[this]{ if (e.isOpen()) setEditing(!editing); }); for (int i=0;i<8;i++) { partB[i].setButtonText(String(i+1)); partB[i].setTitle("Part " + String(i+1)); add(partB[i],0,[this,i]{ e.setPart(i); refresh(); }); }
     addChildComponent(edit); edit.onPartial = [this](int l){ setLayer(l); }; edit.say = [this](const String& t){ say(t); }; edit.changed = [this]{ repaint(); };
@@ -103,12 +103,12 @@ void Panel::resized()
     for (int i=0;i<3;i++) place(knobs[i],0,i,3); for (int i=0;i<4;i++) place(knobs[3+i],1,i,4); place(revTime,2,0,2); place(revLevel,2,1,2); revType.setBounds(1136,522,110,30);
 }
 void Panel::setTab(int t) { tab = t; for (int i=0;i<3;i++) tabs[i].setToggleState(i==t, dontSendNotification); search.clear(); rebuildRows(); const int r = rows.indexOf(selectedId()); if (r >= 0) list.scrollToEnsureRowIsOnscreen(jmin(rows.size()-1, r+4)); refresh(); }
-String Panel::rowName(int id) const { if (tab==0) return id < Engine::kSounds ? String(e.soundName(id)) : p.userNames[id-Engine::kSounds]; if (tab==1) return e.patchName(id); return e.waveName(id-2); }
-String Panel::rowNo(int id) const { if (tab==0) return id < Engine::kSounds ? String(id+1) : "U" + String(id-Engine::kSounds+1); if (tab==1) return String(id/8+1)+String(id%8+1); return id < 2 ? String() : String(id-1); }
-int Panel::selectedId() const { if (!e.isOpen()) return -1; if (tab==0) return e.patchMode() ? -1 : p.userIx >= 0 ? Engine::kSounds+p.userIx : e.sound(); if (tab==1) return e.patchMode() ? e.patch() : -1; return e.layerWave(layer)+2; }
+String Panel::rowName(int id) const { if (tab==0) return id < Engine::kAllSounds ? String(e.soundName(id)) : p.userNames[id-Engine::kAllSounds]; if (tab==1) return e.patchName(id); return e.waveName(id-2); }
+String Panel::rowNo(int id) const { if (tab==0) return id < Engine::kSounds ? String(id+1) : id < Engine::kAllSounds ? "i" + String(id-Engine::kSounds+1).paddedLeft('0',2) : "U" + String(id-Engine::kAllSounds+1); if (tab==1) return String(id/8+1)+String(id%8+1); return id < 2 ? String() : String(id-1); }
+int Panel::selectedId() const { if (!e.isOpen()) return -1; if (tab==0) return e.patchMode() ? -1 : p.userIx >= 0 ? Engine::kAllSounds+p.userIx : e.sound(); if (tab==1) return e.patchMode() ? e.patch() : -1; return e.layerWave(layer)+2; }
 void Panel::rebuildRows()
 {
-    rows.clear(); if (e.isOpen()) { const int n = tab==0 ? Engine::kSounds+p.userNames.size() : tab==1 ? (e.patchesReady() ? Engine::kPatches : 0) : Engine::kWaves+2; for (int i=0;i<n;i++) if (search.isEmpty() || rowName(i).containsIgnoreCase(search.getText().trim())) rows.add(i); }
+    rows.clear(); if (e.isOpen()) { const int n = tab==0 ? Engine::kAllSounds+p.userNames.size() : tab==1 ? (e.patchesReady() ? Engine::kPatches : 0) : Engine::kWaves+2; for (int i=0;i<n;i++) if ((tab==0 && i<Engine::kAllSounds ? e.hasSound(i) : tab==1 ? e.hasPatch(i) : true) && (search.isEmpty() || rowName(i).containsIgnoreCase(search.getText().trim()))) rows.add(i); }
     list.updateContent(); list.repaint();
 }
 void Panel::paintListBoxItem(int r, Graphics& g, int w, int h, bool)
@@ -118,18 +118,35 @@ void Panel::paintListBoxItem(int r, Graphics& g, int w, int h, bool)
 }
 void Panel::listBoxItemClicked(int r, const MouseEvent&) { pick(r); }
 static String structWarn(const Engine& e, int a, int b) { String s; if (a != e.structure(0)) s = "A+B now structure " + String(e.structure(0)+1); if (b != e.structure(1)) s = "C+D now structure " + String(e.structure(1)+1); return s; }
-void Panel::pick(int r) { if (!isPositiveAndBelow(r,rows.size())) return; const int id = rows[r]; if (tab==0) { if (id < Engine::kSounds) p.chooseSound(id); else p.chooseUser(id-Engine::kSounds); } else if (tab==1) p.choosePatch(id); else { const int a = e.structure(0), b = e.structure(1); p.remember(); e.setLayerWave(layer,id-2); const auto w = structWarn(e,a,b); if (w.isNotEmpty()) say(w); } refresh(); }
+void Panel::pick(int r) { if (!isPositiveAndBelow(r,rows.size())) return; const int id = rows[r]; if (tab==0) { if (id < Engine::kAllSounds) p.chooseSound(id); else p.chooseUser(id-Engine::kAllSounds); } else if (tab==1) p.choosePatch(id); else { const int a = e.structure(0), b = e.structure(1); p.remember(); e.setLayerWave(layer,id-2); const auto w = structWarn(e,a,b); if (w.isNotEmpty()) say(w); } refresh(); }
 PopupMenu Panel::soundList()
 {
     PopupMenu m; m.setLookAndFeel(&look); auto column = [&](const String& title, bool first) { if (!first) m.addColumnBreak(); m.addSectionHeader(title); };
     for (int i=0;i<Engine::kSounds;i++) { if (i%32==0) column("Sounds " + String(i+1) + "-" + String(i+32),i==0); m.addItem(i+1,String(i+1) + "  " + String(e.soundName(i)),true,!e.patchMode() && p.userIx<0 && e.sound()==i); }
-    if (e.patchesReady()) for (int i=0;i<Engine::kPatches;i++) { if (i%32==0) column("Patches " + String(i/8+1) + "1-" + String(i/8+4) + "8",false); m.addItem(1001+i,String(i/8+1) + String(i%8+1) + "  " + String(e.patchName(i)),true,e.patchMode() && e.patch()==i); }
+    { int n = 0; for (int i=0;i<64;i++) if (e.hasSound(Engine::kSounds+i)) { if (n++%32==0) column(p.bankName.isEmpty() ? String("From your file") : p.bankName.substring(0,20),false); m.addItem(Engine::kSounds+i+1,"i" + String(i+1).paddedLeft('0',2) + "  " + String(e.soundName(Engine::kSounds+i)),true,!e.patchMode() && p.userIx<0 && e.sound()==Engine::kSounds+i); } }
+    if (e.patchesReady()) for (int i=0;i<Engine::kPatches;i++) { if (i%32==0) column("Patches " + String(i/8+1) + "1-" + String(i/8+4) + "8",false); m.addItem(1001+i,String(i/8+1) + String(i%8+1) + "  " + (e.hasPatch(i) ? String(e.patchName(i)) : String("-")),e.hasPatch(i),e.patchMode() && e.patch()==i); }
     const int n = p.userNames.size(); for (int i=0;i<n;i++) { if (i%32==0) column("Your presets",false); m.addItem(2001+i,"U" + String(i+1) + "  " + p.userNames[i],true,!e.patchMode() && p.userIx==i); }
     if (editing) { if (n%32==0) column("Edit",false); else m.addSeparator(); m.addItem(9000,"Rename this tone..."); } return m;
 }
 void Panel::choose(int id)
 {
     if (id==9000) { openName(true); return; } int t; if (id>2000) { p.chooseUser(id-2001); t = 0; } else if (id>1000) { p.choosePatch(id-1001); t = 1; } else if (id>0) { p.chooseSound(id-1); t = 0; } else return; if (tab<2) setTab(t); else refresh();
+}
+void Panel::fileMenu()
+{
+    PopupMenu m; m.setLookAndFeel(&look); if (!e.isOpen()) m.addItem(5,"Load your D-110 ROMs..."); else { m.addItem(1,"Open a .syx file..."); m.addItem(2,"Save this sound as .syx..."); m.addSeparator(); m.addItem(3,"Save as your preset..."); if (!e.getBank().empty()) { m.addSeparator(); m.addItem(4,"Remove " + (p.bankName.isEmpty() ? String("the opened file") : p.bankName)); } }
+    Component::SafePointer<Panel> s(this); m.showMenuAsync(PopupMenu::Options().withTargetComponent(&save),[s](int r) { if (!s) return; if (r==1) s->openFile(); else if (r==2) s->saveTone(); else if (r==3) s->openName(false); else if (r==4) { s->p.closeBank(); s->say("File removed"); s->rebuildRows(); s->refresh(); } else if (r==5) s->chooseRoms(); });
+}
+void Panel::openFile() { chooser = std::make_unique<FileChooser>("Open a D-110 file",File::getSpecialLocation(File::userDocumentsDirectory),"*.syx"); chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,[this](const FileChooser& c) { if (c.getResult() != File()) open(c.getResult()); }); }
+void Panel::saveTone()
+{
+    auto n = String(e.toneName(e.part())).trim(); if (n.isEmpty()) n = "D-110 sound"; chooser = std::make_unique<FileChooser>("Save",File::getSpecialLocation(File::userDocumentsDirectory).getChildFile(File::createLegalFileName(n) + ".syx"),"*.syx"); const auto b = p.toneSysex();
+    chooser->launchAsync(FileBrowserComponent::saveMode|FileBrowserComponent::canSelectFiles|FileBrowserComponent::warnAboutOverwriting,[this,b](const FileChooser& c) { auto f = c.getResult(); if (f==File()) return; if (!f.hasFileExtension("syx")) f = f.withFileExtension("syx"); say(f.replaceWithData(b.data(),b.size()) ? "File saved" : "Could not save"); });
+}
+bool Panel::open(const File& f)
+{
+    MemoryBlock m; if (f.getSize()>4000000 || !f.loadFileAsData(m)) { say("Could not open it"); return false; } const auto r = p.openSysex(m.getData(),m.getSize(),f.getFileNameWithoutExtension()); if (r==UnitProcessor::Nothing) { say("No D-110 sounds in it"); return false; }
+    const auto& b = e.getBank(); say(r==UnitProcessor::OneOnPart ? "Loaded on part " + String(e.part()+1) : r==UnitProcessor::OneSound ? String("Sound loaded") : String(b.tones()) + " tones, " + String(b.patches()) + " patches"); setTab(e.patchMode() ? 1 : 0); return true;
 }
 void Panel::soundMenu()
 {
@@ -141,7 +158,7 @@ void Panel::refresh()
 {
     const bool open = e.isOpen(), synthWave = open && !e.layerSampled(layer); for (int i=0;i<7;i++) { knobs[i].setValue(e.get(layer,Engine::Field(i)), dontSendNotification); knobs[i].setEnabled(open && (i>2 || synthWave)); }
     lcdB.setBounds(368,20,open && e.patchMode() ? 318 : 586,76); if (!open) editing = false; for (auto* c : mainOnly) c->setVisible(!editing); edit.setVisible(editing); editB.setButtonText(editing ? "MAIN" : "EDIT"); editB.setToggleState(editing,dontSendNotification); editB.setEnabled(open); for (int i=0;i<8;i++) { partB[i].setVisible(e.patchMode()); partB[i].setToggleState(i==e.part(),dontSendNotification); } if (editing) edit.refresh(layer);
-    nameBox.setVisible(naming); save.setButtonText(naming ? "OK" : "SAVE"); list.repaint(); for (auto* c : getChildren()) if (c != &aboutB) c->setInterceptsMouseClicks(!about, !about); repaint();
+    nameBox.setVisible(naming); save.setButtonText(naming ? "OK" : "FILE"); list.repaint(); for (auto* c : getChildren()) if (c != &aboutB) c->setInterceptsMouseClicks(!about, !about); repaint();
 }
 void Panel::timerCallback()
 {
@@ -150,7 +167,7 @@ void Panel::timerCallback()
     if (sig != lastSig) { const bool list2 = sig.contains("o") != lastSig.contains("o"); lastSig = sig; if (list2) rebuildRows(); refresh(); }
 }
 void Panel::chooseRoms() { chooser = std::make_unique<FileChooser>("Choose your D-110 ROM folder or zip"); chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles|FileBrowserComponent::canSelectDirectories, [this](const FileChooser& c) { if (c.getResult() != File()) filesDropped({c.getResult().getFullPathName()},0,0); }); }
-void Panel::filesDropped(const StringArray& f, int, int) { bool any = false; for (auto& s : f) any |= p.loadRoms(File(s)); say(e.isOpen() ? "ROMs loaded" : any ? "Still missing: " + String(e.missing()) : "No D-110 ROMs found there"); rebuildRows(); refresh(); }
+void Panel::filesDropped(const StringArray& f, int, int) { if (e.isOpen()) for (auto& s : f) if (s.endsWithIgnoreCase(".syx")) { open(File(s)); return; } bool any = false; for (auto& s : f) any |= p.loadRoms(File(s)); say(e.isOpen() ? "ROMs loaded" : any ? "Still missing: " + String(e.missing()) : "No D-110 ROMs found there"); rebuildRows(); refresh(); }
 
 // keyboard: C1 - C6
 static bool isBlack(int n) { return String("010100101010")[((n%12)+12)%12] == '1'; }

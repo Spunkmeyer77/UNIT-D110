@@ -25,11 +25,11 @@ public:
     void paint(juce::Graphics&) override; void paintOverChildren(juce::Graphics&) override; void resized() override;
     void mouseDown(const juce::MouseEvent&) override; void mouseDrag(const juce::MouseEvent&) override; void mouseUp(const juce::MouseEvent&) override;
     bool isInterestedInFileDrag(const juce::StringArray&) override { return true; } void filesDropped(const juce::StringArray&, int, int) override;
-    juce::PopupMenu soundList(); void choose(int id); void soundMenu(); void setTab(int); void setLayer(int l) { layer = l; refresh(); } void showAbout(bool b) { about = b; refresh(); } void setEditing(bool b) { editing = b; refresh(); } EditPage& editPage() { return edit; }
+    void fileMenu(); void openFile(); void saveTone(); bool open(const juce::File&); juce::PopupMenu soundList(); void choose(int id); void soundMenu(); void setTab(int); void setLayer(int l) { layer = l; refresh(); } void showAbout(bool b) { about = b; refresh(); } void setEditing(bool b) { editing = b; refresh(); } EditPage& editPage() { return edit; }
 private:
     Look look; UnitProcessor& p; Engine& e; juce::Image metal;
     EditPage edit{p, look}; juce::TextButton editB{"EDIT"}, partB[8]; bool editing = false, renaming = false; std::vector<juce::Component*> mainOnly;
-    juce::TextButton prev, next, save{"SAVE"}, aboutB{"ABOUT"}, wPrev{"PREVIOUS WAVE"}, wNext{"NEXT WAVE"}, wList{"WAVE LIST"}, lcdB, tabs[3]; juce::TextEditor search, nameBox; juce::ListBox list;
+    juce::TextButton prev, next, save{"FILE"}, aboutB{"ABOUT"}, wPrev{"PREVIOUS WAVE"}, wNext{"NEXT WAVE"}, wList{"WAVE LIST"}, lcdB, tabs[3]; juce::TextEditor search, nameBox; juce::ListBox list;
     juce::Slider low, knobs[7], revTime, revLevel; juce::ComboBox revType;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> aLow, aTime, aLevel; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> aType;
     int tab = 0, layer = 0, lastKey = 48, mouseKey = -1; juce::Array<int> rows; bool about = false, naming = false, listening = false; juce::String lastSig, message; int messageTicks = 0; std::unique_ptr<juce::FileChooser> chooser;

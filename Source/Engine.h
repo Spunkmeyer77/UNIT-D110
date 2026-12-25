@@ -1,6 +1,7 @@
 #pragma once
 // UNIT D110 engine: LA synthesis core (patched mt32emu) + SPICE-fitted D-110 output board.
 // All public setters are safe to call from the UI thread while the audio thread renders.
+#include "Sysex.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -30,7 +31,8 @@ private:
 class Engine {
 public:
     static constexpr int kTone = 246, kCommon = 14, kPartial = 58;
-    static constexpr int kSounds = 128, kPatches = 64, kWaves = 256;
+    static constexpr int kSounds = 128, kAllSounds = 192, kPatches = 64,      // 128 presets, then the 64 tones of an opened file
+                          kWaves = 256;
     static constexpr int SAW = -1, SQUARE = -2;
     enum Field { Cutoff, Reso, EnvDepth, Attack, Decay, Sustain, Release, numFields };
 
@@ -38,7 +40,9 @@ public:
     // Give it any files; the ones it knows are recognised by content. Returns true for a known file.
     bool addRom(const uint8_t* data, size_t size);
     bool romsReady() const { return !tone.empty() && !pcmA.empty() && !pcmB.empty(); }
-    bool patchesReady() const { return !patches.empty(); }
+    bool patchesReady() const { return !patches.empty() || bank.patches() > 0; }  bool hasPatch(int i) const { return !patches.empty() || bank.hasPatch[size_t(i)]; }  bool hasSound(int i) const { return i < kSounds || bank.hasTone[size_t(i-kSounds)]; }
+    void setBank(const Bank&);  const Bank& getBank() const { return bank; }      // with the audio stopped
+    std::array<uint8_t,128> patchNow() const;  void selectPatchData(int i, const uint8_t*);  std::string patchTitle() const { auto p = patchNow(); return describe(p.data()); }
     std::string missing() const;
     bool open();                               // call off the audio thread, before prepare
     bool isOpen() const { return opened; }
@@ -76,7 +80,8 @@ public:
     void render(float* l, float* r, int n);                      // audio thread
     int latency() const { return board.latencyHostSamples(); }
 private:
-    std::vector<uint8_t> tone, pcmA, pcmB, patches, ctlImage, pcmImage;
+    std::vector<uint8_t> tone, pcmA, pcmB, patches, ctlImage, pcmImage; Bank bank; std::atomic<uint32_t> bankRev{0}; uint32_t appliedBank = 0; std::array<std::atomic<uint8_t>,128> livePatch{};
+    const uint8_t* patchData(int i) const { return bank.hasPatch[size_t(i)] ? bank.patch[size_t(i)].data() : &patches[size_t(i*128)]; }  std::string describe(const uint8_t*) const;  void memory(uint32_t addr, const uint8_t* d, int n);
     std::vector<float> pcmFloat;
     std::unique_ptr<MT32Emu::ArrayFile> fCtl, fPcm;
     std::unique_ptr<MT32Emu::Synth> synth;

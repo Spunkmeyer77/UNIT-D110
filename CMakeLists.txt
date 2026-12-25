@@ -21,14 +21,14 @@ juce_add_plugin(UnitD110 PRODUCT_NAME "UNIT D110" COMPANY_NAME "Transistor Labs"
   BUNDLE_ID com.transistorlabs.unitd110 PLUGIN_MANUFACTURER_CODE Trlb PLUGIN_CODE Ud11 FORMATS AU VST3 Standalone
   IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE VST3_CATEGORIES Instrument Synth AU_MAIN_TYPE kAudioUnitType_MusicDevice COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_add_binary_data(UnitD110Assets SOURCES Assets/metal.jpg Assets/Michroma-Regular.ttf Assets/LiberationSans-Regular.ttf Assets/LiberationSans-Bold.ttf)
-target_sources(UnitD110 PRIVATE Source/Engine.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/EditPage.cpp)
+target_sources(UnitD110 PRIVATE Source/Sysex.cpp Source/Engine.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/EditPage.cpp)
 target_compile_definitions(UnitD110 PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 UNIT_VERSION="${PROJECT_VERSION}")
 target_link_libraries(UnitD110 PRIVATE UnitD110Assets MT32Emu::mt32emu juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 
 option(UNIT_TESTS "Build the test programs" OFF)
 if(UNIT_TESTS)
   juce_add_console_app(ui_test PRODUCT_NAME ui_test)
-  target_sources(ui_test PRIVATE Tests/ui_test.cpp Source/Engine.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/EditPage.cpp)
+  target_sources(ui_test PRIVATE Tests/ui_test.cpp Source/Sysex.cpp Source/Engine.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/EditPage.cpp)
   target_compile_definitions(ui_test PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 UNIT_VERSION="${PROJECT_VERSION}" JucePlugin_Name="UNIT D110")
   target_link_libraries(ui_test PRIVATE UnitD110Assets MT32Emu::mt32emu juce::juce_audio_utils)
 endif()

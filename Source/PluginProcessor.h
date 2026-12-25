@@ -20,14 +20,15 @@ public:
     static juce::File appFolder();
     bool loadRoms(const juce::File& fileOrFolder);           // files, folders and zips (also zips inside zips)
     void chooseSound(int); void choosePatch(int); void chooseUser(int);
-    void step(int direction);
+    void step(int direction);  std::vector<int> soundIds() const;                      // sounds that exist: presets, opened file (128+), your presets (192+)
+    enum Opened { Nothing, OneSound, OneOnPart, ManySounds }; Opened openSysex(const void*, size_t, const juce::String& name); void closeBank(); juce::String bankName; std::vector<uint8_t> toneSysex() const { auto t = engine.toneData(engine.part()); return Bank::writeTone(t.data()); }
     bool saveUser(const juce::String& name); void refreshUser(); juce::StringArray userNames; int userIx = -1;
     juce::String title() const;
     void remember(); bool undoLast(); bool canUndo() const { return !undo.empty(); }     // for RANDOM, PASTE and structure changes
 
     Engine engine; juce::MidiKeyboardState keys; juce::AudioProcessorValueTreeState params;
 private:
-    std::vector<std::pair<int,std::array<uint8_t,Engine::kTone>>> undo;
+    void useBank(const Bank&); void keepBank(); std::vector<std::pair<int,std::array<uint8_t,Engine::kTone>>> undo;
     int scan(const juce::File&, int depth); int scanData(const juce::String& name, const juce::MemoryBlock&, int depth); void openEngine();
     std::unique_ptr<juce::XmlElement> toXml() const; void fromXml(const juce::XmlElement&); void setParam(const char*, int);
     std::atomic<float> *pLow, *pType, *pTime, *pLevel, *pVol; std::unique_ptr<juce::XmlElement> pending; float gain = 1;
