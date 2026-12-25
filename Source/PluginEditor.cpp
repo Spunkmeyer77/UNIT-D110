@@ -124,9 +124,14 @@ PopupMenu Panel::soundList()
     PopupMenu m; m.setLookAndFeel(&look); auto column = [&](const String& title, bool first) { if (!first) m.addColumnBreak(); m.addSectionHeader(title); };
     for (int i=0;i<Engine::kSounds;i++) { if (i%32==0) column("Sounds " + String(i+1) + "-" + String(i+32),i==0); m.addItem(i+1,String(i+1) + "  " + String(e.soundName(i)),true,!e.patchMode() && p.userIx<0 && e.sound()==i); }
     { int n = 0; for (int i=0;i<64;i++) if (e.hasSound(Engine::kSounds+i)) { if (n++%32==0) column(p.bankName.isEmpty() ? String("From your file") : p.bankName.substring(0,20),false); m.addItem(Engine::kSounds+i+1,"i" + String(i+1).paddedLeft('0',2) + "  " + String(e.soundName(Engine::kSounds+i)),true,!e.patchMode() && p.userIx<0 && e.sound()==Engine::kSounds+i); } }
-    if (e.patchesReady()) for (int i=0;i<Engine::kPatches;i++) { if (i%32==0) column("Patches " + String(i/8+1) + "1-" + String(i/8+4) + "8",false); m.addItem(1001+i,String(i/8+1) + String(i%8+1) + "  " + (e.hasPatch(i) ? String(e.patchName(i)) : String("-")),e.hasPatch(i),e.patchMode() && e.patch()==i); }
-    const int n = p.userNames.size(); for (int i=0;i<n;i++) { if (i%32==0) column("Your presets",false); m.addItem(2001+i,"U" + String(i+1) + "  " + p.userNames[i],true,!e.patchMode() && p.userIx==i); }
-    if (editing) { if (n%32==0) column("Edit",false); else m.addSeparator(); m.addItem(9000,"Rename this tone..."); } return m;
+    const bool wide = e.getBank().tones() > 0; const int n = p.userNames.size();                 // with a file open, patches go in side menus so the list fits a 14" screen
+    auto patchItem = [&](PopupMenu& to, int i) { to.addItem(1001+i,String(i/8+1) + String(i%8+1) + "  " + (e.hasPatch(i) ? String(e.patchName(i)) : String("-")),e.hasPatch(i),e.patchMode() && e.patch()==i); };
+    auto userItem = [&](PopupMenu& to, int i) { to.addItem(2001+i,"U" + String(i+1) + "  " + p.userNames[i],true,!e.patchMode() && p.userIx==i); };
+    if (!wide) { if (e.patchesReady()) for (int i=0;i<Engine::kPatches;i++) { if (i%32==0) column("Patches " + String(i/8+1) + "1-" + String(i/8+4) + "8",false); patchItem(m,i); } }
+    bool open = false; auto last = [&](const String& t) { if (!open) column(t,false); open = true; };
+    if (wide && e.patchesReady()) { last("More"); PopupMenu s; s.setLookAndFeel(&look); for (int i=0;i<Engine::kPatches;i++) { if (i && i%32==0) s.addColumnBreak(); patchItem(s,i); } m.addSubMenu("Patches",s,true,nullptr,e.patchMode()); }
+    if (n > 0 && (wide || n > 30)) { last("More"); PopupMenu s; s.setLookAndFeel(&look); for (int i=0;i<n;i++) { if (i && i%32==0) s.addColumnBreak(); userItem(s,i); } m.addSubMenu("Your presets",s,true,nullptr,!e.patchMode() && p.userIx>=0); } else if (n > 0) { last("Your presets"); for (int i=0;i<n;i++) userItem(m,i); }
+    if (editing) { if (open) m.addSeparator(); last("Edit"); m.addItem(9000,"Rename this tone..."); } return m;
 }
 void Panel::choose(int id)
 {
