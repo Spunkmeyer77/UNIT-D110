@@ -54,7 +54,7 @@ void EditPage::refresh(int l)
     sustain.setButtonText(open && !e.sustains() ? "SUSTAIN|Off" : "SUSTAIN|On"); paste.setEnabled(clipFrom >= 0); undo.setEnabled(p.canUndo()); random.setTitle("Random: " + String(randomNames[mode])); repaint();
 }
 void EditPage::runRandom() { if (!e.isOpen()) return; p.remember(); rng.setSeedRandomly(); e.randomise(Engine::RandomMode(mode),uint32_t(rng.nextInt())); if (mode >= 4 && onPartial) onPartial(mode-4); if (say) say("Random: " + String(randomNames[mode])); edited(); }
-void EditPage::stepWave(int d) { if (!e.isOpen()) return; if (!e.layerSampled(layer)) e.setRaw(layer,4,e.raw(layer,4)&1 ? 0 : 1); else { const int w = (e.layerWave(layer)+d+256)%256; e.setRaw(layer,5,w&127); e.setRaw(layer,4,w>127 ? 2 : 0); } edited(); }
+void EditPage::stepWave(int d) { if (!e.isOpen()) return; p.remember(); if (!e.layerSampled(layer)) e.setRaw(layer,4,e.raw(layer,4)&1 ? 0 : 1); else { const int w = (e.layerWave(layer)+d+256)%256; e.setRaw(layer,5,w&127); e.setRaw(layer,4,w>127 ? 2 : 0); } edited(); }
 void EditPage::stepStructure(int i, int d) { if (!e.isOpen()) return; p.remember(); e.setStructure(i,e.structure(i)+d); if (say) say("Structure " + String(i ? "C+D" : "A+B") + ": " + String(e.structure(i)+1)); edited(); }
 void EditPage::drawStructure(Graphics& g, int i) const
 {

@@ -118,7 +118,7 @@ void Panel::paintListBoxItem(int r, Graphics& g, int w, int h, bool)
 void Panel::listBoxItemClicked(int r, const MouseEvent&) { pick(r); }
 static String structWarn(const Engine& e, int a, int b) { String s; if (a != e.structure(0)) s = "A+B now structure " + String(e.structure(0)+1); if (b != e.structure(1)) s = "C+D now structure " + String(e.structure(1)+1); return s; }
 void Panel::pick(int r) { if (!isPositiveAndBelow(r,rows.size())) return; const int id = rows[r]; if (tab==0) { if (id < Engine::kSounds) p.chooseSound(id); else p.chooseUser(id-Engine::kSounds); } else if (tab==1) p.choosePatch(id); else { const int a = e.structure(0), b = e.structure(1); p.remember(); e.setLayerWave(layer,id-2); const auto w = structWarn(e,a,b); if (w.isNotEmpty()) say(w); } refresh(); }
-void Panel::stepWave(int d) { if (!e.isOpen()) return; const int n = Engine::kWaves+2, a = e.structure(0), b = e.structure(1); e.setLayerWave(layer, (e.layerWave(layer)+2+d+n)%n-2); const auto w = structWarn(e,a,b); if (w.isNotEmpty()) say(w); refresh(); }
+void Panel::stepWave(int d) { if (!e.isOpen()) return; const int n = Engine::kWaves+2, a = e.structure(0), b = e.structure(1); p.remember(); e.setLayerWave(layer, (e.layerWave(layer)+2+d+n)%n-2); const auto w = structWarn(e,a,b); if (w.isNotEmpty()) say(w); refresh(); }
 void Panel::finishNaming(bool ok) { if (!naming) return; naming = false; if (ok && renaming) { e.setToneName(nameBox.getText().toStdString()); say("Tone renamed"); } else if (ok) say(p.saveUser(nameBox.getText()) ? "Saved" : "Could not save"); renaming = false; if (tab==0) rebuildRows(); refresh(); }
 void Panel::refresh()
 {
