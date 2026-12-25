@@ -1,0 +1,37 @@
+* D-110 analog board, MIX OUT L: S/H cap -> IC109a -> IC101 2x MFB LPF -> C102/R103 -> VOLUME -> R102 -> jack
+.subckt op p m o gbw=15meg
+Rin p m 1meg
+G1 0 a p m 1m
+Ra a 0 100meg
+Ca a 0 {1m/(6.2831853*gbw)}
+E1 b 0 a 0 1
+Ro b o 50
+.ends
+Vin sh 0 dc 0 ac 1
+X1 sh b1 b1 op gbw=3meg
+R109 b1 x1 10k
+R154 rv x1b 10k
+R143 x1b x1 22k
+Vrv rv 0 0
+R107 x1 y1 12k
+R108 x1 n1 12k
+C106 x1 0 3.3n
+C105 n1 y1 220p
+X2 0 n1 y1 op
+Rm y1 x2 12k
+R105 x2 y2 12k
+R106 x2 n2 12k
+C103 x2 0 3.3n
+C104 n2 y2 220p
+X3 0 n2 y2 op
+C102 y2 z 10u
+R103 z v 3.3k
+RV v 0 50k
+R102 v out 3.3k
+R101 out 0 100k
+C101 out 0 1n
+.control
+ac dec 200 5 200k
+wrdata ac.txt vdb(out) vp(out) vdb(y1) vdb(y2)
+.endc
+.end

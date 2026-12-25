@@ -1,0 +1,36 @@
+name: Build
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Version tag, e.g. v0.1.0", required: true }
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - run: cmake --build build --config Release -j3 --target UnitD110_AU UnitD110_VST3 UnitD110_Standalone
+      - name: Check every binary runs on macOS 11 or older
+        run: |
+          cd build/UnitD110_artefacts/Release
+          for b in "AU/UNIT D110.component" "VST3/UNIT D110.vst3" "Standalone/UNIT D110.app"; do
+            for a in arm64 x86_64; do
+              v=$(vtool -arch $a -show-build "$b/Contents/MacOS/UNIT D110" | awk '/minos|version/{print $2; exit}')
+              echo "$b $a min macOS $v"
+              [ "${v%%.*}" -le 11 ] || { echo "Too new for Monterey"; exit 1; }
+            done
+            codesign --force --deep -s - "$b"
+          done
+          mkdir -p ~/Library/Audio/Plug-Ins/Components && cp -R "AU/UNIT D110.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu Ud11 Trlb
+      - name: Installer
+        env: { TAG: "${{ inputs.tag }}" }
+        run: |
+          cd build/UnitD110_artefacts/Release && R=root && mkdir -p "$R/Library/Audio/Plug-Ins/Components" "$R/Library/Audio/Plug-Ins/VST3" "$R/Applications"
+          cp -R "AU/UNIT D110.component" "$R/Library/Audio/Plug-Ins/Components/"; cp -R "VST3/UNIT D110.vst3" "$R/Library/Audio/Plug-Ins/VST3/"; cp -R "Standalone/UNIT D110.app" "$R/Applications/"
+          pkgbuild --analyze --root "$R" c.plist && for i in 0 1 2; do plutil -replace $i.BundleIsRelocatable -bool NO c.plist || true; done
+          pkgbuild --root "$R" --component-plist c.plist --identifier com.transistorlabs.unitd110 --version "${TAG#v}" "$GITHUB_WORKSPACE/UNIT-D110-$TAG-Mac.pkg"
+      - uses: softprops/action-gh-release@v2
+        with: { tag_name: "${{ inputs.tag }}", files: "*.pkg" }
+permissions: { contents: write }
