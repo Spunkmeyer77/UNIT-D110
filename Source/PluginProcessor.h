@@ -23,9 +23,11 @@ public:
     void step(int direction);
     bool saveUser(const juce::String& name); void refreshUser(); juce::StringArray userNames; int userIx = -1;
     juce::String title() const;
+    void remember(); bool undoLast(); bool canUndo() const { return !undo.empty(); }     // for RANDOM, PASTE and structure changes
 
     Engine engine; juce::MidiKeyboardState keys; juce::AudioProcessorValueTreeState params;
 private:
+    std::vector<std::pair<int,std::array<uint8_t,Engine::kTone>>> undo;
     int scan(const juce::File&, int depth); int scanData(const juce::String& name, const juce::MemoryBlock&, int depth); void openEngine();
     std::unique_ptr<juce::XmlElement> toXml() const; void fromXml(const juce::XmlElement&); void setParam(const char*, int);
     std::atomic<float> *pLow, *pType, *pTime, *pLevel, *pVol; std::unique_ptr<juce::XmlElement> pending; float gain = 1;

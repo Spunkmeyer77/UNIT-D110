@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <random>
 using namespace MT32Emu;
 
 // ---------------------------------------------------------------- output board
@@ -103,7 +104,7 @@ bool Engine::open()
     pcmFloat.resize(pcmImage.size()/2);
     for (size_t i=0;i<pcmFloat.size();i++) { int s=pcmImage[2*i], h=pcmImage[2*i+1], v=0; for (int u=0;u<16;u++) { int o=order[u], b = o<8 ? (s>>(7-o))&1 : (h>>(15-o))&1; v |= b<<(15-u); }
         pcmFloat[i] = float((v & 0x8000 ? -1 : 1) * std::exp2(((v & 0x7fff) - 32767)/2048.0)); }
-    opened = true; loadLive(romTone(0,0)); selection++; return true;
+    opened = true; loadLive(0,romTone(0,0)); selection++; return true;
 }
 void Engine::prepare(double r) { host = r; board.prepare(r); buf.resize(2*4096); }
 
@@ -131,51 +132,87 @@ std::array<uint8_t,Engine::kTone> Engine::romTone(int g, int n) const
     for (int l=0;l<4;l++) { if (l && !((t[12]>>l)&1)) src -= kPartial; std::copy_n(tone.begin()+long(src), kPartial, t.begin()+partialBase(l)); src += kPartial; }
     return t;
 }
-void Engine::loadLive(const std::array<uint8_t,kTone>& t) { for (size_t i=0;i<kTone;i++) live[i].store(t[i]); }
-std::array<uint8_t,Engine::kTone> Engine::toneData() const { std::array<uint8_t,kTone> t; for (size_t i=0;i<kTone;i++) t[i]=live[i].load(); return t; }
-void Engine::setToneData(const uint8_t* d) { for (size_t i=0;i<kTone;i++) live[i].store(d[i] & 127); }
+void Engine::loadLive(int part, const std::array<uint8_t,kTone>& t) { for (size_t i=0;i<kTone;i++) live[size_t(part)][i].store(t[i]); }
+std::array<uint8_t,Engine::kTone> Engine::toneData(int part) const { std::array<uint8_t,kTone> t; for (size_t i=0;i<kTone;i++) t[i]=live[size_t(part)][i].load(); return t; }
+void Engine::setToneData(int part, const uint8_t* d) { for (int i=0;i<kTone;i++) live[size_t(part)][size_t(i)].store(uint8_t(std::min<int>(d[i] & 127, maxOf(i)))); }
 
-void Engine::selectSound(int i) { if (!opened) return; i = std::clamp(i,0,kSounds-1); soundIx = i; mode = 0; loadLive(romTone(i/64,i%64)); selection++; }
+void Engine::selectSound(int i) { if (!opened) return; i = std::clamp(i,0,kSounds-1); soundIx = i; mode = 0; editPart = 0; loadLive(0,romTone(i/64,i%64)); selection++; }
 void Engine::selectPatch(int i)
 {
     if (!opened || !patchesReady()) return; i = std::clamp(i,0,kPatches-1); const uint8_t* p = &patches[size_t(i*128)];
-    patchIx = i; mode = 1; loadLive(romTone(p[31],p[32]));
+    patchIx = i; mode = 1; editPart = 0; for (int q=0;q<8;q++) loadLive(q,romTone(p[31+12*q],p[32+12*q]));
     static const int map[8] = {0,0,1,1,2,3,3,3}; reverbType = map[p[10]&7]; reverbTime = p[11]&7; reverbLevel = p[12]&7; selection++;
 }
 
 // ---------------------------------------------------------------- layers
 static const uint8_t kPcmPair[13] = {0,0,2,2,1,3,3,0,3,0,2,1,3}, kMix[13] = {0,1,0,1,1,0,1,3,3,2,2,2,2};
-bool Engine::layerOn(int l) const { return (live[12].load()>>l)&1; }
-void Engine::setLayerOn(int l, bool on) { uint8_t m = live[12].load(); live[12] = uint8_t(on ? m | (1<<l) : m & ~(1<<l)); }
+bool Engine::layerOn(int l) const { return (cur()[12].load()>>l)&1; }
+void Engine::setLayerOn(int l, bool on) { uint8_t m = cur()[12].load(); cur()[12] = uint8_t(on ? m | (1<<l) : m & ~(1<<l)); }
 int Engine::layerWave(int l) const
 {
-    const int s = std::min<int>(live[size_t(l<2 ? 10 : 11)].load(),12); const bool pcm = (kPcmPair[s] >> (l&1 ? 0 : 1)) & 1; const size_t b = size_t(partialBase(l));
-    const int wf = live[b+4].load(); return pcm ? live[b+5].load() + (wf>1 ? 128 : 0) : (wf&1 ? SAW : SQUARE);
+    const int s = std::min<int>(cur()[size_t(l<2 ? 10 : 11)].load(),12); const bool pcm = (kPcmPair[s] >> (l&1 ? 0 : 1)) & 1; const size_t b = size_t(partialBase(l));
+    const int wf = cur()[b+4].load(); return pcm ? cur()[b+5].load() + (wf>1 ? 128 : 0) : (wf&1 ? SAW : SQUARE);
 }
 void Engine::setLayerWave(int l, int w)
 {
-    const size_t sb = size_t(l<2 ? 10 : 11), b = size_t(partialBase(l)); const int s = std::min<int>(live[sb].load(),12), bit = l&1 ? 1 : 2;
+    const size_t sb = size_t(l<2 ? 10 : 11), b = size_t(partialBase(l)); const int s = std::min<int>(cur()[sb].load(),12), bit = l&1 ? 1 : 2;
     int want = kPcmPair[s]; want = w>=0 ? want|bit : want&~bit;
     if (want != kPcmPair[s]) { int pick=-1; for (int i=0;i<13;i++) if (kPcmPair[i]==want && kMix[i]==kMix[s]) { pick=i; break; }
         if (pick<0) for (int i=0;i<13;i++) if (kPcmPair[i]==want && kMix[i]==0) { pick=i; break; }
         if (pick<0) for (int i=0;i<13;i++) if (kPcmPair[i]==want) { pick=i; break; }
-        live[sb] = uint8_t(pick); }
-    if (w>=0) { live[b+5] = uint8_t(w&127); live[b+4] = uint8_t(w>127 ? 2 : 0); } else live[b+4] = uint8_t(w==SAW ? 1 : 0);
+        cur()[sb] = uint8_t(pick); }
+    if (w>=0) { cur()[b+5] = uint8_t(w&127); cur()[b+4] = uint8_t(w>127 ? 2 : 0); } else cur()[b+4] = uint8_t(w==SAW ? 1 : 0);
     setLayerOn(l,true);
 }
 // TVF starts at +23, TVA at +41. Sampled layers have no filter, as in the original.
 int Engine::get(int l, Field f) const
 {
-    const size_t b = size_t(partialBase(l)); auto v = [&](size_t o) { return int(live[b+o].load()); };
+    const size_t b = size_t(partialBase(l)); auto v = [&](size_t o) { return int(cur()[b+o].load()); };
     switch (f) { case Cutoff: return v(23); case Reso: return v(24)*100/30; case EnvDepth: return v(28); case Attack: return v(49);
         case Decay: return (v(50)+v(51)+v(52)+1)/3; case Sustain: return v(57); case Release: return v(53); default: return 0; }
 }
 void Engine::set(int l, Field f, int x)
 {
-    x = std::clamp(x,0,100); const size_t b = size_t(partialBase(l)); auto put = [&](size_t o, int v) { live[b+o] = uint8_t(std::clamp(v,0,100)); };
+    x = std::clamp(x,0,100); const size_t b = size_t(partialBase(l)); auto put = [&](size_t o, int v) { cur()[b+o] = uint8_t(std::clamp(v,0,100)); };
     switch (f) { case Cutoff: put(23,x); break; case Reso: put(24,(x*30+50)/100); break; case EnvDepth: put(28,x); break; case Attack: put(49,x); break;
-        case Decay: for (int pass=0;pass<4;pass++) { const int d = x - get(l,Decay); if (!d) break; for (size_t o=50;o<53;o++) put(o, live[b+o].load()+d); } break;
+        case Decay: for (int pass=0;pass<4;pass++) { const int d = x - get(l,Decay); if (!d) break; for (size_t o=50;o<53;o++) put(o, cur()[b+o].load()+d); } break;
         case Sustain: put(57,x); break; case Release: put(53,x); break; default: break; }
+}
+
+
+// Highest value of every tone setting, as in the original
+int Engine::maxOf(int i)
+{
+    static const uint8_t c[14] = {127,127,127,127,127,127,127,127,127,127,12,12,15,1};
+    static const uint8_t q[58] = {96,100,16,1,3,127,100,14, 10,3,4,100,100,100,100,100,100,100,100,100, 100,100,100, 100,30,14,127,14,100,100,4,4,100,100,100,100,100,100,100,100,100, 100,100,127,12,127,12,4,4,100,100,100,100,100,100,100,100,100};
+    return i < 14 ? c[i] : q[(i-14)%58];
+}
+int  Engine::structure(int pair) const { return std::min<int>(cur()[size_t(10+pair)].load(),12); }
+void Engine::setStructure(int pair, int s) { cur()[size_t(10+pair)] = uint8_t((s+13)%13); }
+bool Engine::structureSampled(int s, int which) { return (kPcmPair[s] >> (which ? 0 : 1)) & 1; }
+int  Engine::structureMix(int s) { return kMix[s]; }
+std::string Engine::toneName(int part) const { std::string n; for (size_t i=0;i<10;i++) n += char(live[size_t(part)][i].load()); return trim(n); }
+void Engine::setToneName(const std::string& n) { for (size_t i=0;i<10;i++) cur()[i] = uint8_t(i<n.size() && n[i]>=32 && n[i]<127 ? n[i] : ' '); }
+
+void Engine::randomise(RandomMode m, uint32_t seed)
+{
+    std::mt19937 g(seed); auto rnd = [&](int a, int b) { return std::uniform_int_distribution<int>(a,b)(g); }; auto chance = [&](int pc) { return rnd(1,100) <= pc; };
+    auto put = [&](int l, int o, int v) { const int i = partialBase(l)+o; cur()[size_t(i)] = uint8_t(std::clamp(v,0,maxOf(i))); }; auto at = [&](int l, int o) { return int(cur()[size_t(partialBase(l)+o)].load()); };
+    auto wave = [&](int l) { if (layerSampled(l)) { const int r = rnd(1,100); const int w = r<=45 ? rnd(30,72) : r<=75 ? rnd(73,109) : r<=85 ? rnd(0,29) : r<=93 ? rnd(110,127) : rnd(158,255); put(l,5,w&127); put(l,4,w>127 ? 2 : 0); } else { put(l,4,rnd(0,1)); put(l,6,rnd(0,85)); put(l,7,rnd(5,9)); } };
+    auto pitchEnv = [&](int l) { const bool on = chance(18); put(l,8,on ? rnd(1,4) : 0); put(l,9,rnd(0,2)); put(l,10,rnd(0,2)); for (int o=11;o<15;o++) put(l,o,rnd(0,60)); for (int o=15;o<20;o++) put(l,o,on ? rnd(25,75) : 50); put(l,18,50); };
+    auto filter = [&](int l) { put(l,23,rnd(35,85)); put(l,24,chance(60) ? rnd(0,12) : rnd(12,27)); put(l,25,rnd(5,11)); put(l,26,rnd(0,127)); put(l,27,7); put(l,28,rnd(0,75)); put(l,29,rnd(20,70)); put(l,30,rnd(0,2)); put(l,31,rnd(0,2)); for (int o=32;o<37;o++) put(l,o,rnd(0,75)); put(l,32,chance(70) ? rnd(0,20) : rnd(30,75)); put(l,37,rnd(70,100)); put(l,38,rnd(50,100)); put(l,39,rnd(20,90)); put(l,40,rnd(0,80)); };
+    auto volume = [&](int l, int kind) { put(l,42,rnd(60,85)); put(l,43,rnd(0,127)); put(l,44,12); put(l,45,rnd(0,127)); put(l,46,12); put(l,47,rnd(0,2)); put(l,48,rnd(0,2));
+        put(l,49,kind==2 ? rnd(35,70) : rnd(0,8)); for (int o=50;o<53;o++) put(l,o,kind==0 ? rnd(35,65) : rnd(40,90)); put(l,53,kind==2 ? rnd(55,80) : rnd(15,55)); put(l,54,100); put(l,55,rnd(75,100)); put(l,56,kind==0 ? rnd(30,70) : rnd(65,100)); put(l,57,kind==0 ? (chance(70) ? 0 : rnd(5,40)) : rnd(60,100)); };
+    auto partial = [&](int l, int kind) { static const int oct[8] = {36,36,36,36,24,48,43,48}; put(l,0,oct[rnd(0,7)]); put(l,1,rnd(43,57)); put(l,2,11); put(l,3,1); wave(l); pitchEnv(l); put(l,20,rnd(50,75)); put(l,21,chance(55) ? 0 : rnd(3,18)); put(l,22,rnd(10,45)); filter(l); put(l,41,rnd(76,100)); volume(l,kind); };
+    const int kind = rnd(0,2);                                   // plucked, sustained or slow
+    switch (m) {
+        case RandomAll: { static const int pick[16] = {0,0,1,2,2,3,4,5,5,6,7,8,2,5,9,10}; cur()[10] = uint8_t(pick[rnd(0,13)]); cur()[11] = uint8_t(pick[rnd(0,15)]); static const int on[8] = {15,15,15,7,3,3,11,15}; cur()[12] = uint8_t(on[rnd(0,7)]); cur()[13] = 0;
+            for (int l=0;l<4;l++) partial(l, chance(75) ? kind : rnd(0,2)); put(0,0,36); put(0,41,rnd(88,100)); if (!layerSampled(0)) { put(0,23,rnd(52,85)); } else { static const int solid[14] = {32,33,36,38,39,45,47,57,58,59,64,65,73,91}; const int w = chance(50) ? solid[rnd(0,13)] : rnd(73,99); put(0,5,w); put(0,4,0); } setToneName("Random " + std::to_string(rnd(100,999))); break; }
+        case RandomWaves: for (int l=0;l<4;l++) wave(l); break;
+        case RandomEnvelopes: for (int l=0;l<4;l++) { pitchEnv(l); const int c=at(l,23), r=at(l,24); filter(l); put(l,23,c); put(l,24,r); volume(l,kind); } break;
+        case RandomSmall: for (int l=0;l<4;l++) for (int o=0;o<kPartial;o++) { if (o==0 || o==2 || o==3 || o==4 || o==5 || o==10 || o==41 || (o>=43 && o<=48)) continue; if (o>=8 && o<20 && at(l,8)==0) continue; const int mx = maxOf(partialBase(l)+o), d = std::max(1, mx*(o==1 ? 4 : 10)/100); if (at(l,o)>0 || o>=20) put(l,o,at(l,o)+rnd(-d,d)); } break;
+        default: partial(int(m) - RandomPartialA, kind); break;
+    }
 }
 
 // ---------------------------------------------------------------- audio thread
@@ -194,12 +231,13 @@ void Engine::applyState()
         for (auto& c : noteParts) c.fill(0);
         uint8_t res[9] = {32,0,0,0,0,0,0,0,0};
         if (mode.load()==1) { const uint8_t* p = &patches[size_t(patchIx.load()*128)]; std::copy_n(p+13,9,res);
-            for (int q=0;q<8;q++) { const uint8_t* z = p+31+12*q; const uint8_t w[10] = {z[0],z[1],z[2],z[3],z[4],z[5],1,0,z[8],z[9]}; sysex(PART+uint32_t(q*16),w,10); }
-            sent = romTone(p[31],p[32]); }
-        else { const int i = soundIx.load(); const uint8_t w[10] = {uint8_t(i/64),uint8_t(i%64),24,50,12,0,1,0,100,7}; sysex(PART,w,10); sent = romTone(i/64,i%64); }
+            for (int q=0;q<8;q++) { const uint8_t* z = p+31+12*q; const uint8_t w[10] = {z[0],z[1],z[2],z[3],z[4],z[5],1,0,z[8],z[9]}; sysex(PART+uint32_t(q*16),w,10); sent[size_t(q)] = romTone(z[0],z[1]); } }
+        else { const int i = soundIx.load(); const uint8_t w[10] = {uint8_t(i/64),uint8_t(i%64),24,50,12,0,1,0,100,7}; sysex(PART,w,10); sent[0] = romTone(i/64,i%64); }
         const uint8_t zero[9] = {}; sysex(SYS+4,zero,9); sysex(SYS+4,res,9);
     }
-    for (int i=0;i<kTone;) { if (live[size_t(i)].load()==sent[size_t(i)]) { i++; continue; } uint8_t r[kTone]; int n=0; while (i+n<kTone && live[size_t(i+n)].load()!=sent[size_t(i+n)]) { r[n]=live[size_t(i+n)].load(); sent[size_t(i+n)]=r[n]; n++; } sysex(TONE+uint32_t(i),r,n); i+=n; }
+    const int parts = mode.load()==1 ? 8 : 1;
+    for (int q=0;q<parts;q++) { auto& lv = live[size_t(q)]; auto& st = sent[size_t(q)];
+        for (int i=0;i<kTone;) { if (lv[size_t(i)].load()==st[size_t(i)]) { i++; continue; } uint8_t r[kTone]; int n=0; while (i+n<kTone) { const uint8_t v = lv[size_t(i+n)].load(); if (v==st[size_t(i+n)]) break; r[n]=v; st[size_t(i+n)]=v; n++; } sysex(TONE+uint32_t(q*kTone+i),r,n); i+=n; } }
     const int rv[3] = {reverbType.load(),reverbTime.load(),reverbLevel.load()};
     if (rv[0]!=sentRev[0] || rv[1]!=sentRev[1] || rv[2]!=sentRev[2]) { const uint8_t b[3]={uint8_t(rv[0]),uint8_t(rv[1]),uint8_t(rv[2])}; sysex(SYS+1,b,3); std::copy_n(rv,3,sentRev); }
     synth->unitD110LowOctaves = std::clamp(low.load(),0,5);

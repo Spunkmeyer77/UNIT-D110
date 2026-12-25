@@ -60,8 +60,10 @@ void UnitProcessor::processBlock(AudioBuffer<float>& a, MidiBuffer& midi)
     const float g = Decibels::decibelsToGain(pVol->load()); a.applyGainRamp(0, n, gain, g); gain = g;
 }
 void UnitProcessor::setParam(const char* id, int v) { if (auto* p = params.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(float(v))); }
-void UnitProcessor::chooseSound(int i) { userIx = -1; engine.selectSound(i); }
-void UnitProcessor::choosePatch(int i) { if (!engine.patchesReady()) return; userIx = -1; engine.selectPatch(i); setParam("revtype",engine.reverbType); setParam("revtime",engine.reverbTime); setParam("revlevel",engine.reverbLevel); }
+void UnitProcessor::remember() { undo.push_back({engine.part(), engine.toneData(engine.part())}); if (undo.size() > 50) undo.erase(undo.begin()); }
+bool UnitProcessor::undoLast() { if (undo.empty()) return false; auto u = undo.back(); undo.pop_back(); engine.setPart(u.first); engine.setToneData(u.first, u.second.data()); return true; }
+void UnitProcessor::chooseSound(int i) { userIx = -1; undo.clear(); engine.selectSound(i); }
+void UnitProcessor::choosePatch(int i) { if (!engine.patchesReady()) return; userIx = -1; undo.clear(); engine.selectPatch(i); setParam("revtype",engine.reverbType); setParam("revtime",engine.reverbTime); setParam("revlevel",engine.reverbLevel); }
 void UnitProcessor::step(int d)
 {
     if (engine.patchMode()) { choosePatch((engine.patch()+d+Engine::kPatches) % Engine::kPatches); return; }
@@ -84,7 +86,7 @@ void UnitProcessor::chooseUser(int i) { if (!isPositiveAndBelow(i, userNames.siz
 std::unique_ptr<XmlElement> UnitProcessor::toXml() const
 {
     auto x = std::make_unique<XmlElement>("UNITD110"); x->setAttribute("version", UNIT_VERSION); x->setAttribute("mode", engine.patchMode() ? "patch" : "sound"); x->setAttribute("sound", engine.sound()); x->setAttribute("patch", engine.patch());
-    auto t = engine.toneData(); x->setAttribute("tone", Base64::toBase64(t.data(), t.size())); x->setAttribute("user", userIx >= 0 ? userNames[userIx] : String());
+    for (int q=0;q<(engine.patchMode() ? 8 : 1);q++) { auto t = engine.toneData(q); x->setAttribute(q ? "tone" + String(q) : String("tone"), Base64::toBase64(t.data(), t.size())); } x->setAttribute("part", engine.part()); x->setAttribute("user", userIx >= 0 ? userNames[userIx] : String());
     for (auto* id : {"low","revtype","revtime","revlevel","volume"}) x->setAttribute(id, double(params.getRawParameterValue(id)->load())); return x;
 }
 void UnitProcessor::fromXml(const XmlElement& x)
@@ -92,7 +94,8 @@ void UnitProcessor::fromXml(const XmlElement& x)
     if (!x.hasTagName("UNITD110")) return;
     if (!engine.isOpen()) { pending = std::make_unique<XmlElement>(x); return; }     // applied as soon as the ROMs are there
     if (x.getStringAttribute("mode") == "patch" && engine.patchesReady()) engine.selectPatch(x.getIntAttribute("patch")); else engine.selectSound(x.getIntAttribute("sound"));
-    MemoryOutputStream o; if (Base64::convertFromBase64(o, x.getStringAttribute("tone")) && o.getDataSize() == size_t(Engine::kTone)) engine.setToneData(static_cast<const uint8_t*>(o.getData()));
+    for (int q=0;q<(engine.patchMode() ? 8 : 1);q++) { MemoryOutputStream o; if (Base64::convertFromBase64(o, x.getStringAttribute(q ? "tone" + String(q) : String("tone"))) && o.getDataSize() == size_t(Engine::kTone)) engine.setToneData(q, static_cast<const uint8_t*>(o.getData())); }
+    engine.setPart(x.getIntAttribute("part")); undo.clear();
     userIx = userNames.indexOf(x.getStringAttribute("user")); if (x.getStringAttribute("user").isEmpty()) userIx = -1;
     for (auto* id : {"low","revtype","revtime","revlevel","volume"}) if (auto* p = params.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(float(x.getDoubleAttribute(id, p->convertFrom0to1(p->getDefaultValue())))));
 }

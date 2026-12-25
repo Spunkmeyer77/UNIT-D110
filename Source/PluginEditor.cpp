@@ -15,13 +15,17 @@ Look::Look()
 }
 void Look::drawButtonBackground(Graphics& g, Button& b, const Colour&, bool over, bool down)
 {
+    if (b.getProperties()["clear"]) return;
     auto r = b.getLocalBounds().toFloat().reduced(1.f); ColourGradient c(Colour(down ? 0xff202224 : over ? 0xff484b4e : 0xff3a3c3f), 0, r.getY(), Colour(0xff0c0d0e), 0, r.getBottom(), false); c.addColour(0.45, Colour(0xff17181a));
     g.setColour(Colours::black); g.fillRoundedRectangle(b.getLocalBounds().toFloat(), 3.5f); g.setGradientFill(c); g.fillRoundedRectangle(r, 3.f); g.setColour(Colours::white.withAlpha(.22f)); g.fillRect(r.getX()+2, r.getY(), r.getWidth()-4, 1.f);
 }
 void Look::drawButtonText(Graphics& g, TextButton& b, bool, bool)
 {
-    const int kind = b.getProperties()["arrow"]; auto r = b.getLocalBounds().toFloat(); const bool on = b.getToggleState(), tabby = b.getProperties()["tab"]; const Colour fg = tabby && on ? Colour(0xff8fd2fa) : Colour(0xfff2f4f5);
-    auto f = text(tabby ? 15.f : 15.f); g.setFont(f); const float tw = b.getButtonText().isEmpty() ? 0.f : GlyphArrangement::getStringWidth(f, b.getButtonText()); g.setColour(fg);
+    if (b.getProperties()["clear"] || b.getProperties()["blank"]) return;
+    if (b.getProperties()["down"]) { const auto c = b.getLocalBounds().toFloat().getCentre(); Path q; q.startNewSubPath(c.x-4,c.y-2.5f); q.lineTo(c.x,c.y+2.5f); q.lineTo(c.x+4,c.y-2.5f); g.setColour(Colour(0xfff2f4f5)); g.strokePath(q,PathStrokeType(2.f)); return; }
+    if (b.getProperties()["two"]) { auto r2 = b.getLocalBounds().toFloat(); g.setFont(text(13.f)); g.setColour(Colour(0xfff2f4f5)); g.drawText(b.getButtonText().upToFirstOccurrenceOf("|",false,false),r2.withTrimmedBottom(r2.getHeight()/2).translated(0,2),Justification::centredBottom); g.setColour(Colour(0xff6cc2f5)); g.setFont(text(15.f)); g.drawText(b.getButtonText().fromFirstOccurrenceOf("|",false,false),r2.withTrimmedTop(r2.getHeight()/2).translated(0,2),Justification::centredTop); return; }
+    const int kind = b.getProperties()["arrow"]; auto r = b.getLocalBounds().toFloat(); const bool on = b.getToggleState(), tabby = b.getProperties()["tab"]; const Colour fg = on ? Colour(0xff8fd2fa) : Colour(0xfff2f4f5).withAlpha(b.isEnabled() ? 1.f : .4f);
+    auto f = text(b.getWidth() < 64 ? 13.f : b.getWidth() < 78 ? 14.f : 15.f); g.setFont(f); const float tw = b.getButtonText().isEmpty() ? 0.f : GlyphArrangement::getStringWidth(f, b.getButtonText()); g.setColour(fg);
     if (tabby) { g.drawText(b.getButtonText(), r.withTrimmedBottom(8), Justification::centred); g.setColour(on ? Colour(0xff4db4f0) : Colour(0xff3a3d40)); g.fillRect(Rectangle<float>(34,3).withCentre({r.getCentreX(), r.getBottom()-9})); return; }
     const float aw = kind ? 8.f : 0.f, gap = kind && tw > 0 ? 12.f : 0.f; float x = r.getCentreX() - (tw+aw+gap)/2;
     auto arrow = [&](float ax, bool left) { Path q; const float cy = r.getCentreY(); q.startNewSubPath(ax + (left ? aw : 0), cy-6); q.lineTo(ax + (left ? 0 : aw), cy); q.lineTo(ax + (left ? aw : 0), cy+6); g.strokePath(q, PathStrokeType(2.2f)); };
@@ -66,8 +70,10 @@ Panel::Panel(UnitProcessor& proc) : p(proc), e(proc.engine)
     metal = ImageCache::getFromMemory(BinaryData::metal_jpg, BinaryData::metal_jpgSize); setLookAndFeel(&look); setSize(W,H);
     auto add = [&](TextButton& b, int arrow, std::function<void()> f) { b.getProperties().set("arrow",arrow); b.onClick = std::move(f); b.setWantsKeyboardFocus(false); addAndMakeVisible(b); };
     add(prev,-1,[this]{ p.step(-1); refresh(); }); add(next,1,[this]{ p.step(1); refresh(); }); prev.setTitle("Previous sound"); next.setTitle("Next sound");
-    add(save,0,[this]{ if (naming) finishNaming(true); else if (e.isOpen()) { naming = true; nameBox.setText(p.userIx >= 0 ? p.userNames[p.userIx] : String(e.patchMode() ? e.patchName(e.patch()) : e.soundName(e.sound()))); refresh(); nameBox.grabKeyboardFocus(); nameBox.selectAll(); } });
+    add(save,0,[this]{ if (naming) finishNaming(true); else openName(false); });
     add(aboutB,0,[this]{ showAbout(!about); }); add(wPrev,-1,[this]{ stepWave(-1); }); add(wNext,1,[this]{ stepWave(1); });
+    add(editB,0,[this]{ if (e.isOpen()) setEditing(!editing); }); for (int i=0;i<8;i++) { partB[i].setButtonText(String(i+1)); partB[i].setTitle("Part " + String(i+1)); add(partB[i],0,[this,i]{ e.setPart(i); refresh(); }); }
+    addChildComponent(edit); edit.onPartial = [this](int l){ setLayer(l); }; edit.say = [this](const String& t){ say(t); }; edit.changed = [this]{ repaint(); };
     const char* tn[3] = {"Sounds","Patches","Waves"}; for (int i=0;i<3;i++) { tabs[i].setButtonText(tn[i]); tabs[i].getProperties().set("tab",true); add(tabs[i],0,[this,i]{ setTab(i); }); }
     for (auto* t : {&search,&nameBox}) { t->setFont(look.text(17.f)); t->setColour(TextEditor::backgroundColourId, Colour(0xff0a0b0b)); t->setColour(TextEditor::textColourId, white); t->setColour(TextEditor::outlineColourId, Colour(0xff6b7073)); t->setColour(TextEditor::focusedOutlineColourId, blue); t->setIndents(12,8); addAndMakeVisible(t); }
     search.setTextToShowWhenEmpty("Search", Colour(0xffa9aeb1)); search.onTextChange = [this]{ rebuildRows(); }; search.onEscapeKey = [this]{ search.clear(); unfocusAllComponents(); }; search.onReturnKey = [this]{ if (rows.size()) pick(0); unfocusAllComponents(); };
@@ -79,14 +85,18 @@ Panel::Panel(UnitProcessor& proc) : p(proc), e(proc.engine)
     knob(revTime,"Reverb time",7); knob(revLevel,"Reverb level",7); revType.addItemList({"Room","Hall","Plate","Delay"},1); addAndMakeVisible(revType);
     using SA = AudioProcessorValueTreeState::SliderAttachment; aLow = std::make_unique<SA>(p.params,"low",low); aTime = std::make_unique<SA>(p.params,"revtime",revTime); aLevel = std::make_unique<SA>(p.params,"revlevel",revLevel); aType = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment>(p.params,"revtype",revType);
     for (auto* s : {&low,&revTime,&revLevel}) { auto old = s->onValueChange; s->onValueChange = [this,old]{ if (old) old(); repaint(); }; }
-    if (e.patchMode()) tab = 1; setTab(tab); startTimerHz(30);
+    mainOnly = {&wPrev,&wNext,&search,&list,&low,&revTime,&revLevel,&revType,&tabs[0],&tabs[1],&tabs[2]}; for (auto& k : knobs) mainOnly.push_back(&k); if (e.patchMode()) tab = 1; setTab(tab); startTimerHz(30);
+}
+void Panel::openName(bool tone)
+{
+    if (!e.isOpen()) return; naming = true; renaming = tone; nameBox.setInputRestrictions(tone ? 10 : 20); nameBox.setText(tone ? String(e.toneName(e.part())) : p.userIx >= 0 ? p.userNames[p.userIx] : String(e.patchMode() ? e.patchName(e.patch()) : e.toneName(0))); refresh(); nameBox.grabKeyboardFocus(); nameBox.selectAll();
 }
 Panel::~Panel() { setLookAndFeel(nullptr); }
 Rectangle<float> Panel::layerBox(int l) const { return {306.f + 242.f*float(l), 414.f, 228.f, 84.f}; }
 void Panel::resized()
 {
-    prev.setBounds(306,20,52,76); next.setBounds(964,20,52,76); save.setBounds(1030,20,110,40); aboutB.setBounds(1150,20,110,40);
-    for (int i=0;i<3;i++) tabs[i].setBounds(32+i*84,122,80,40); search.setBounds(32,172,248,38); list.setBounds(32,220,248,438); nameBox.setBounds(400,38,522,40);
+    prev.setBounds(306,20,52,76); next.setBounds(964,20,52,76); editB.setBounds(1030,20,71,40); save.setBounds(1109,20,72,40); aboutB.setBounds(1189,20,71,40); edit.setBounds(0,110,W,690); for (int i=0;i<8;i++) partB[i].setBounds(700+(i%4)*64,20+(i/4)*39,60,37);
+    for (int i=0;i<3;i++) tabs[i].setBounds(32+i*84,122,80,40); search.setBounds(32,172,248,38); list.setBounds(32,220,248,438); nameBox.setBounds(390,38,290,40);
     wPrev.setBounds(306,360,348,40); wNext.setBounds(668,360,348,40); low.setBounds(1060,160,170,170);
     const float gw = 926.f/3; auto place = [&](Slider& s, int group, int i, int n) { const float x = 306 + float(group)*(gw+14) + 14, w = (gw-28)/float(n); s.setBounds(Rectangle<float>(60,60).withCentre({x + w*(float(i)+.5f), 584.f}).toNearestInt()); };
     for (int i=0;i<3;i++) place(knobs[i],0,i,3); for (int i=0;i<4;i++) place(knobs[3+i],1,i,4); place(revTime,2,0,2); place(revLevel,2,1,2); revType.setBounds(1136,522,110,30);
@@ -106,18 +116,20 @@ void Panel::paintListBoxItem(int r, Graphics& g, int w, int h, bool)
     g.setColour(on ? Colour(0xff06121a) : white); g.setFont(look.text(15.f)); g.drawText(rowNo(id),10,0,36,h,Justification::centredLeft); g.setFont(look.text(17.f)); g.drawText(rowName(id),50,0,w-56,h,Justification::centredLeft);
 }
 void Panel::listBoxItemClicked(int r, const MouseEvent&) { pick(r); }
-void Panel::pick(int r) { if (!isPositiveAndBelow(r,rows.size())) return; const int id = rows[r]; if (tab==0) { if (id < Engine::kSounds) p.chooseSound(id); else p.chooseUser(id-Engine::kSounds); } else if (tab==1) p.choosePatch(id); else e.setLayerWave(layer,id-2); refresh(); }
-void Panel::stepWave(int d) { if (!e.isOpen()) return; const int n = Engine::kWaves+2; e.setLayerWave(layer, (e.layerWave(layer)+2+d+n)%n-2); refresh(); }
-void Panel::finishNaming(bool ok) { if (!naming) return; naming = false; if (ok) say(p.saveUser(nameBox.getText()) ? "Saved" : "Could not save"); if (tab==0) rebuildRows(); refresh(); }
+static String structWarn(const Engine& e, int a, int b) { String s; if (a != e.structure(0)) s = "A+B now structure " + String(e.structure(0)+1); if (b != e.structure(1)) s = "C+D now structure " + String(e.structure(1)+1); return s; }
+void Panel::pick(int r) { if (!isPositiveAndBelow(r,rows.size())) return; const int id = rows[r]; if (tab==0) { if (id < Engine::kSounds) p.chooseSound(id); else p.chooseUser(id-Engine::kSounds); } else if (tab==1) p.choosePatch(id); else { const int a = e.structure(0), b = e.structure(1); p.remember(); e.setLayerWave(layer,id-2); const auto w = structWarn(e,a,b); if (w.isNotEmpty()) say(w); } refresh(); }
+void Panel::stepWave(int d) { if (!e.isOpen()) return; const int n = Engine::kWaves+2, a = e.structure(0), b = e.structure(1); e.setLayerWave(layer, (e.layerWave(layer)+2+d+n)%n-2); const auto w = structWarn(e,a,b); if (w.isNotEmpty()) say(w); refresh(); }
+void Panel::finishNaming(bool ok) { if (!naming) return; naming = false; if (ok && renaming) { e.setToneName(nameBox.getText().toStdString()); say("Tone renamed"); } else if (ok) say(p.saveUser(nameBox.getText()) ? "Saved" : "Could not save"); renaming = false; if (tab==0) rebuildRows(); refresh(); }
 void Panel::refresh()
 {
     const bool open = e.isOpen(), synthWave = open && !e.layerSampled(layer); for (int i=0;i<7;i++) { knobs[i].setValue(e.get(layer,Engine::Field(i)), dontSendNotification); knobs[i].setEnabled(open && (i>2 || synthWave)); }
+    if (!open) editing = false; for (auto* c : mainOnly) c->setVisible(!editing); edit.setVisible(editing); editB.setButtonText(editing ? "MAIN" : "EDIT"); editB.setToggleState(editing,dontSendNotification); editB.setEnabled(open); for (int i=0;i<8;i++) { partB[i].setVisible(e.patchMode()); partB[i].setToggleState(i==e.part(),dontSendNotification); } if (editing) edit.refresh(layer);
     nameBox.setVisible(naming); save.setButtonText(naming ? "OK" : "SAVE"); list.repaint(); for (auto* c : getChildren()) if (c != &aboutB) c->setInterceptsMouseClicks(!about, !about); repaint();
 }
 void Panel::timerCallback()
 {
     if (messageTicks > 0 && --messageTicks == 0) repaint();
-    String sig; for (int n=24;n<=84;n++) { bool d = false; for (int c=1;c<=16 && !d;c++) d = p.keys.isNoteOn(c,n); sig << (d ? '1' : '0'); if (d) lastKey = n; } sig << p.title() << (e.isOpen() ? "o" : "x") << p.params.getRawParameterValue("low")->load() << String(e.layerWave(layer));
+    String sig; for (int n=24;n<=84;n++) { bool d = false; for (int c=1;c<=16 && !d;c++) d = p.keys.isNoteOn(c,n); sig << (d ? '1' : '0'); if (d) lastKey = n; } sig << p.title() << (e.isOpen() ? "o" : "x") << p.params.getRawParameterValue("low")->load() << String(e.layerWave(layer)) << e.part() << (p.canUndo() ? "u" : "");
     if (sig != lastSig) { const bool list2 = sig.contains("o") != lastSig.contains("o"); lastSig = sig; if (list2) rebuildRows(); refresh(); }
 }
 void Panel::chooseRoms() { chooser = std::make_unique<FileChooser>("Choose your D-110 ROM folder or zip"); chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles|FileBrowserComponent::canSelectDirectories, [this](const FileChooser& c) { if (c.getResult() != File()) filesDropped({c.getResult().getFullPathName()},0,0); }); }
@@ -130,12 +142,12 @@ int Panel::keyAt(Point<float> q) const { for (int pass=0;pass<2;pass++) for (int
 void Panel::mouseDown(const MouseEvent& m)
 {
     if (about) { if (Rectangle<int>(430,452,420,34).contains(m.getPosition())) URL("https://ticcoross.gumroad.com/").launchInDefaultBrowser(); else showAbout(false); return; }
-    unfocusAllComponents();
+    unfocusAllComponents(); if (editing) { if (Rectangle<int>(368,20,e.patchMode() ? 318 : 586,76).contains(m.getPosition()) && !naming) openName(true); return; }
     if (!e.isOpen()) { if (Rectangle<int>(306,110,710,240).contains(m.getPosition())) chooseRoms(); return; }
     for (int l=0;l<4;l++) if (layerBox(l).contains(m.position)) { if (m.position.x > layerBox(l).getRight()-46) e.setLayerOn(l, !e.layerOn(l)); layer = l; refresh(); return; }
     mouseDrag(m);
 }
-void Panel::mouseDrag(const MouseEvent& m) { if (about || !e.isOpen()) return; const int n = m.mouseDownPosition.y >= 684 ? keyAt(m.position) : -1; if (n == mouseKey) return; if (mouseKey >= 0) p.keys.noteOff(1,mouseKey,0); mouseKey = n; if (n >= 0) p.keys.noteOn(1,n,jlimit(.35f,1.f,(m.position.y-684)/(isBlack(n) ? 58.f : 96.f)+.25f)); }
+void Panel::mouseDrag(const MouseEvent& m) { if (about || editing || !e.isOpen()) return; const int n = m.mouseDownPosition.y >= 684 ? keyAt(m.position) : -1; if (n == mouseKey) return; if (mouseKey >= 0) p.keys.noteOff(1,mouseKey,0); mouseKey = n; if (n >= 0) p.keys.noteOn(1,n,jlimit(.35f,1.f,(m.position.y-684)/(isBlack(n) ? 58.f : 96.f)+.25f)); }
 void Panel::mouseUp(const MouseEvent&) { if (mouseKey >= 0) p.keys.noteOff(1,mouseKey,0); mouseKey = -1; }
 
 void Panel::drawWave(Graphics& g)
@@ -152,9 +164,11 @@ void Panel::drawWave(Graphics& g)
 void Panel::paint(Graphics& g)
 {
     g.drawImage(metal, getLocalBounds().toFloat()); g.setColour(white); g.setFont(look.text(17.f,true)); g.drawText("Transistor Labs",20,28,260,20,Justification::centredLeft); g.setColour(blue); g.setFont(look.wideFont(36.f)); g.drawText("UNIT D110",19,50,272,42,Justification::centredLeft);
-    { const Rectangle<float> r(368,20,586,76); Look::lcd(g,r,12,7); const float k = 3.18f; const Point<float> o { r.getCentreX()-168*k/2, r.getCentreY()-16*k/2 }; if (!naming) { g.setColour(Colour(0xff87a74c)); for (int i=0;i<28;i++) for (int y : {0,9}) g.fillRect(o.x+float(i*6)*k,o.y+float(y)*k,4.88f*k,7.2f*k);
-        RectangleList<float> d; const String sub = messageTicks > 0 ? message : !e.isOpen() ? String("Load your ROMs to play") : e.patchMode() ? "Patch " + String(e.patch()+1) + " of 64" : p.userIx >= 0 ? String("Your preset") : "Sound " + String(e.sound()+1) + " of 128"; Look::dots(d,p.title().substring(0,28),0,0,o,k); Look::dots(d,sub.substring(0,28),0,9,o,k); g.setColour(Colour(0xff17200a)); g.fillRectList(d); } }
-    g.setColour(white); g.setFont(look.text(16.f)); g.drawText("32 voices",1030,76,110,20,Justification::centredLeft); g.drawText("v" UNIT_VERSION,1150,76,110,20,Justification::centredRight);
+    { const bool pm = e.isOpen() && e.patchMode(); const int cols = pm ? 20 : 28; const Rectangle<float> r(368,20,pm ? 318.f : 586.f,76); Look::lcd(g,r,12,7); const float k = pm ? 2.38f : 3.18f; const Point<float> o { r.getCentreX()-float(cols*6)*k/2, r.getCentreY()-16*k/2 }; if (!naming) { g.setColour(Colour(0xff87a74c)); for (int i=0;i<cols;i++) for (int y : {0,9}) g.fillRect(o.x+float(i*6)*k,o.y+float(y)*k,4.88f*k,7.2f*k);
+        String top = p.title(), sub; if (editing && !pm) top = (p.userIx >= 0 ? "U" + String(p.userIx+1) : String(e.sound()+1)) + ": " + String(e.toneName(0));
+        if (messageTicks > 0) sub = message; else if (!e.isOpen()) sub = "Load your ROMs to play"; else if (pm) sub = "Part " + String(e.part()+1) + ": " + String(e.toneName(e.part())); else if (editing) sub = "Partial " + String::charToString(juce_wchar('A'+layer)) + ": " + String(e.waveName(e.layerWave(layer))); else if (p.userIx >= 0) sub = "Your preset"; else sub = "Sound " + String(e.sound()+1) + " of 128";
+        RectangleList<float> d; Look::dots(d,top.substring(0,cols),0,0,o,k); Look::dots(d,sub.substring(0,cols),0,9,o,k); g.setColour(Colour(0xff17200a)); g.fillRectList(d); } }
+    g.setColour(white); g.setFont(look.text(16.f)); g.drawText("32 voices",1030,76,110,20,Justification::centredLeft); g.drawText("v" UNIT_VERSION,1150,76,110,20,Justification::centredRight); if (editing) return;
     Look::well(g,{20,110,272,560}); drawWave(g); Look::well(g,{1030,110,230,290}); g.setColour(blue); g.setFont(look.wideFont(25.f)); g.drawText("LOW",1030,124,230,28,Justification::centred);
     const int lo = int(low.getValue()); g.setColour(white); g.setFont(look.text(18.f,true)); g.drawText(lo ? String(lo) + (lo>1 ? " octaves down" : " octave down") : "Normal pitch",1030,360,230,24,Justification::centred);
     for (int l=0;l<4;l++) { auto r = layerBox(l); const bool sel = l==layer, on = e.isOpen() && e.layerOn(l); ColourGradient c(Colour(0xff3a3c3f),0,r.getY(),Colour(0xff0c0d0e),0,r.getBottom(),false); c.addColour(.45,Colour(0xff17181a)); g.setGradientFill(c); g.fillRoundedRectangle(r,3); g.setColour(sel ? blue : Colour(0xff050505)); g.drawRoundedRectangle(r.reduced(1),3,2);
@@ -169,6 +183,8 @@ void Panel::paint(Graphics& g)
 }
 void Panel::paintOverChildren(Graphics& g)
 {
+    if (editing) for (int l=0;l<4;l++) { const Rectangle<float> r(20.f+142.f*float(l),110,134,84); const bool sel = l==layer, on = e.layerOn(l); g.setColour(sel ? blue : Colour(0xff050505)); g.drawRoundedRectangle(r.reduced(1),3,2); g.setFont(look.wideFont(26.f)); g.setColour(sel ? blue : white); g.drawText(String::charToString(juce_wchar('A'+l)),r.withTrimmedLeft(12).withHeight(38).translated(0,3),Justification::centredLeft);
+        g.setColour(white.withAlpha(on ? 1.f : .5f)); g.setFont(look.text(16.f,true)); g.drawText(e.waveName(e.layerWave(l)),r.withTrimmedLeft(12).withTrimmedTop(50).withHeight(22),Justification::centredLeft); const auto led = Rectangle<float>(12,12).withCentre({r.getRight()-17,r.getY()+21}); g.setColour(on ? blue : Colour(0xff2a2d2f)); g.fillEllipse(led); g.setColour(Colours::black); g.drawEllipse(led,1); g.setColour(white); g.setFont(look.text(13.f)); g.drawText(on ? "ON" : "OFF",Rectangle<float>(led.getX()-36,led.getY()-2,30,16),Justification::centredRight); }
     if (!about) return; g.setColour(Colours::black.withAlpha(.72f)); g.fillRect(getLocalBounds()); const Rectangle<float> r(390,210,500,380); { Graphics::ScopedSaveState st(g); g.reduceClipRegion(r.toNearestInt()); g.drawImage(metal,getLocalBounds().toFloat()); } g.setColour(Colour(0xff5c6063)); g.drawRoundedRectangle(r,5,1.5f);
     g.setColour(blue); g.setFont(look.wideFont(46.f)); g.drawText("UNIT D110",r.withHeight(60).translated(0,28),Justification::centred); g.setColour(white); g.setFont(look.text(18.f,true)); g.drawText("Version " UNIT_VERSION,r.withHeight(24).translated(0,94),Justification::centred); g.setFont(look.text(18.f)); g.drawText("Transistor Labs",r.withHeight(24).translated(0,122),Justification::centred);
     g.setFont(look.text(16.f)); g.drawFittedText("LA synthesis with the original output board modelled in SPICE.\nPlays your own D-110 ROM files. None are included.\nUses the mt32emu library (LGPL 2.1), modified.",Rectangle<int>(420,362,440,80),Justification::centred,4);

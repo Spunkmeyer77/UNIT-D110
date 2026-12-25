@@ -57,7 +57,19 @@ public:
     int  layerWave(int l) const; void setLayerWave(int l, int w);
     bool layerSampled(int l) const { return layerWave(l) >= 0; }
     int  get(int l, Field) const;  void set(int l, Field, int v);
-    std::array<uint8_t,kTone> toneData() const;  void setToneData(const uint8_t*);
+    std::array<uint8_t,kTone> toneData(int part) const;  void setToneData(int part, const uint8_t*);
+
+    // Every setting of the tone being edited, in the original's own units. o = 0-57 within a partial.
+    int  raw(int l, int o) const { return cur()[size_t(partialBase(l)+o)].load(); }
+    void setRaw(int l, int o, int v) { const int i = partialBase(l)+o; cur()[size_t(i)] = uint8_t(v<0 ? 0 : v>maxOf(i) ? maxOf(i) : v); }
+    static int maxRaw(int o) { return maxOf(kCommon+o); }
+    int  structure(int pair) const;  void setStructure(int pair, int s);          // 0-12
+    static bool structureSampled(int s, int which);  static int structureMix(int s);   // mix: 0 mix, 1 mix+ring, 2 ring, 3 stereo
+    bool sustains() const { return cur()[13].load()==0; }  void setSustains(bool b) { cur()[13] = b ? 0 : 1; }
+    std::string toneName(int part) const;  void setToneName(const std::string&);
+    int  part() const { return editPart.load(); }  void setPart(int q) { if (patchMode() && q>=0 && q<8) editPart = q; }
+    enum RandomMode { RandomAll, RandomWaves, RandomEnvelopes, RandomSmall, RandomPartialA, RandomPartialB, RandomPartialC, RandomPartialD };
+    void randomise(RandomMode, uint32_t seed);
 
     std::atomic<int> low{0}, reverbType{2}, reverbTime{5}, reverbLevel{3};
     void midi(int offset, uint8_t st, uint8_t d1, uint8_t d2);   // audio thread, before render
@@ -72,14 +84,16 @@ private:
     std::atomic<bool> opened{false}; double host = 48000;
     AnalogBoard board;
     std::atomic<int> mode{0}, soundIx{0}, patchIx{0}; std::atomic<uint32_t> selection{1};
-    std::array<std::atomic<uint8_t>,kTone> live{};
-    std::array<uint8_t,kTone> sent{}; uint32_t appliedSelection = 0; int sentRev[3]{-1,-1,-1};
+    using Tone = std::array<std::atomic<uint8_t>,kTone>; std::array<Tone,8> live{}; std::atomic<int> editPart{0};
+    Tone& cur() { return live[size_t(editPart.load())]; }  const Tone& cur() const { return live[size_t(editPart.load())]; }
+    std::array<std::array<uint8_t,kTone>,8> sent{}; uint32_t appliedSelection = 0; int sentRev[3]{-1,-1,-1};
     // which parts each note went to, as bit masks
     std::array<std::array<uint8_t,128>,16> noteParts{};
     std::vector<short> buf;
     std::array<uint8_t,kTone> romTone(int group, int num) const;
-    void loadLive(const std::array<uint8_t,kTone>&);
+    void loadLive(int part, const std::array<uint8_t,kTone>&);
     void sysex(uint32_t addr, const uint8_t* d, int n);
     void applyState(); void send(int part, uint8_t st, uint8_t d1, uint8_t d2, uint32_t ts); uint32_t stamp(int offset) const;
-    int partialBase(int l) const { return kCommon + l * kPartial; }
+    static int maxOf(int i);
+    static constexpr int partialBase(int l) { return kCommon + l * kPartial; }
 };
